@@ -1,11 +1,11 @@
 import type { AiEngine, AiGateway, AiRuntime } from '../schemas/config'
-import type { ModelEntry, ModelsCatalogue } from '../schemas/models'
-import { readFile } from 'node:fs/promises'
+import type { Model, ModelEntry, ModelsCatalogue } from '../schemas/models'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { styleText } from 'node:util'
 import { z } from 'zod'
 import { AI_ENGINES, AI_RUNTIMES, aiEngineSchema, aiGatewaySchema, aiRuntimeSchema } from '../schemas/config'
-import { modelsCatalogueSchema } from '../schemas/models'
+import { modelSchema, modelsCatalogueSchema } from '../schemas/models'
 import { runCommand } from './format'
 import { logger } from './logger'
 
@@ -33,21 +33,68 @@ export function modelsCatalogueFile(rootDir: string): string {
   return join(rootDir, 'compose', 'models', 'models.json')
 }
 
-/** The validated catalogue; throws naming the file when it is missing or invalid */
-export async function readModelsCatalogue(rootDir: string): Promise<ModelsCatalogue> {
-  const file = modelsCatalogueFile(rootDir)
+/** The gitignored catalogue of the models a user added with `models add`, merged after the shared one */
+export function localModelsCatalogueFile(rootDir: string): string {
+  return join(rootDir, 'compose', 'models', 'models.local.json')
+}
+
+/** One catalogue file, validated; undefined when an optional file is missing, else throws naming the file */
+async function readCatalogueFile(file: string, { optional = false } = {}): Promise<ModelsCatalogue | undefined> {
   let content: string
   try {
     content = await readFile(file, 'utf-8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
       throw error
+    if (optional)
+      return undefined
     throw new Error(`No model catalogue found at ${file}`)
   }
-  const result = modelsCatalogueSchema.safeParse(JSON.parse(content))
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(content)
+  } catch (error) {
+    throw new Error(`Invalid model catalogue ${file}: ${(error as Error).message}`)
+  }
+  const result = modelsCatalogueSchema.safeParse(parsed)
   if (!result.success)
     throw new Error(`Invalid model catalogue ${file}:\n${z.prettifyError(result.error)}`)
   return result.data
+}
+
+/**
+ * The validated catalogue: the shared models.json, then the models of the local models.local.json when it exists
+ * (`local: false` reads the shared file only). Throws naming the file when one is missing or invalid, or when a
+ * local id repeats one of the shared catalogue.
+ */
+export async function readModelsCatalogue(rootDir: string, { local = true }: { local?: boolean } = {}): Promise<ModelsCatalogue> {
+  const shared = (await readCatalogueFile(modelsCatalogueFile(rootDir)))!
+  if (!local)
+    return shared
+  const file = localModelsCatalogueFile(rootDir)
+  const added = await readCatalogueFile(file, { optional: true })
+  if (added === undefined)
+    return shared
+  const ids = new Set(shared.models.map(model => model.id))
+  const clashes = added.models.filter(model => ids.has(model.id)).map(model => model.id)
+  if (clashes.length > 0)
+    throw new Error(`Invalid model catalogue ${file}: ${clashes.join(', ')} already in ${modelsCatalogueFile(rootDir)}, pick another id`)
+  return { ...shared, models: [...shared.models, ...added.models] }
+}
+
+/**
+ * Appends one model to the local catalogue, creating it when missing; throws when its id is taken in either file.
+ * Returns the file written.
+ */
+export async function addLocalModel(rootDir: string, model: Model): Promise<string> {
+  const catalogue = await readModelsCatalogue(rootDir)
+  if (catalogue.models.some(entry => entry.id === model.id))
+    throw new Error(`Model id ${model.id} is already in the catalogue, pick another id or run ${runCommand(`models read ${model.id}`)}`)
+  const file = localModelsCatalogueFile(rootDir)
+  const local = await readCatalogueFile(file, { optional: true }) ?? { $schema: './models.schema.json', models: [] }
+  const updated = modelsCatalogueSchema.parse({ ...local, models: [...local.models, modelSchema.parse(model)] })
+  await writeFile(file, `${JSON.stringify(updated, null, 2)}\n`)
+  return file
 }
 
 /** The models the engine serves, each flattened to its id and label plus the fields of the engine's block, in catalogue order */

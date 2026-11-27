@@ -77,6 +77,7 @@ What each command does in detail (what it writes, when it exits with code 1, wha
 | `config [KEY] [value]` | Change a setting of the root .env |
 | `models read [filter] [--json]` | List the model catalogue |
 | `models select [ids]` | Choose the models that start with the stack |
+| `models add [id] [ollama-tag]` | Add an ollama model for this machine only |
 | `secrets read [filter] [--json]` | Print the secrets |
 | `secrets set KEY [value]` | Set a secret |
 | `n8n export [--credentials]` | Export the workflows of the running n8n to export/ |

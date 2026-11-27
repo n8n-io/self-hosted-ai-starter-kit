@@ -103,7 +103,7 @@ Ollama pulls every selected model into one server; vLLM runs one container per m
 | LiteLLM gateway (`pnpm run config AI_GATEWAY litellm`) | OpenAI, one for every model | `http://litellm:4000/v1`, the model name is its id | `pnpm run secrets read LITELLM_MASTER_KEY` |
 | Ollama running natively on macOS | Ollama | `http://host.docker.internal:11434` | none |
 
-`pnpm run models read` lists the catalogue, and `pnpm run models select` prints the endpoint of every model you picked. Memory, runtimes and adding a model: [SPEC.md](./SPEC.md#composemodels-engines-and-the-model-catalogue).
+`pnpm run models read` lists the catalogue, and `pnpm run models select` prints the endpoint of every model you picked. To run an ollama model the catalogue does not list, add it for your machine: `pnpm run models add qwen3-6-35b-a3b qwen3.6:35b-a3b`, then `pnpm run models select qwen3-6-35b-a3b`. It lands in the gitignored `compose/models/models.local.json`. Memory, runtimes and adding a model: [SPEC.md](./SPEC.md#composemodels-engines-and-the-model-catalogue).
 
 ### n8n Assistant
 
@@ -182,7 +182,7 @@ How it fits together, with the reasoning in [SPEC.md](./SPEC.md):
 | `pnpm run dev` | start the stack with Tilt, Ctrl+C stops it |
 | `pnpm run verify` | check the tools, `.env` files, secrets and networks, changing nothing |
 | `pnpm run config [KEY] [value]` | change a setting of the root `.env` |
-| `pnpm run models read`, `models select` | list the model catalogue, choose the models that start |
+| `pnpm run models read`, `models select`, `models add <id> <ollama-tag>` | list the model catalogue, choose the models that start, add an ollama model for this machine only |
 | `pnpm run secrets read`, `secrets set <KEY>` | print the secrets, set one |
 | `pnpm run export`, `pnpm run import` | move workflows between the running n8n and `export/` |
 | `pnpm run reset` | delete every generated `.env` after a confirmation; back up the secrets your data depends on with `pnpm run secrets read` first |

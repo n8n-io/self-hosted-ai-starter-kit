@@ -29,7 +29,9 @@ vi.mock('@clack/prompts', () => ({
   log: { info: logInfoMock, warn: logWarnMock, success: vi.fn(), error: logErrorMock, step: vi.fn(), message: vi.fn() },
 }))
 
-const { models, validateModels } = await import('../src/commands/models')
+const { models, validateModels, validateNewModelId } = await import('../src/commands/models')
+const clack = await import('@clack/prompts')
+const textMock = vi.mocked(clack.text)
 
 const ENV_CONTENT = `# The domain to run the docker compose services
 DOMAIN=n8n.localhost
@@ -55,6 +57,7 @@ let logSpy: ReturnType<typeof vi.spyOn>
 beforeEach(async () => {
   rootDir = await mkdtemp(join(tmpdir(), 'n8n-starter-models-command-'))
   multiselectMock.mockReset()
+  textMock.mockReset()
   introMock.mockReset()
   outroMock.mockReset()
   logInfoMock.mockReset()
@@ -369,4 +372,89 @@ test('models select warns when it deselects the model the Assistant runs on, and
   await models(rootDir, ['select', ''])
   expect(logWarnMock).not.toHaveBeenCalled()
   expect(process.exitCode).toBe(0)
+})
+
+const LOCAL_FILE = ['compose', 'models', 'models.local.json']
+
+async function readLocal() {
+  return JSON.parse(await readFile(join(rootDir, ...LOCAL_FILE), 'utf-8'))
+}
+
+test('models add id tag writes an ollama entry to the local catalogue without a prompt', async () => {
+  await writeCatalogue()
+  await writeEnv(ENV_CONTENT.replace('AI_ENGINE=vllm', 'AI_ENGINE=ollama'))
+
+  await models(rootDir, ['add', 'qwen3-6-35b-a3b', 'qwen3.6:35b-a3b'])
+
+  expect(textMock).not.toHaveBeenCalled()
+  expect(await readLocal()).toEqual({
+    $schema: './models.schema.json',
+    models: [{ id: 'qwen3-6-35b-a3b', label: 'qwen3.6:35b-a3b', ollama: { model: 'qwen3.6:35b-a3b' } }],
+  })
+  // the shared catalogue is untouched
+  expect(JSON.parse(await readFile(join(rootDir, 'compose', 'models', 'models.json'), 'utf-8'))).toEqual(CATALOGUE)
+  expect(logWarnMock).not.toHaveBeenCalled()
+  expect(process.exitCode).toBe(0)
+
+  // a second model is appended, and models read lists both catalogues
+  await models(rootDir, ['add', 'inkling-2-mini', 'inkling-2-mini:26b-a5b'])
+  expect((await readLocal()).models.map((model: { id: string }) => model.id)).toEqual(['qwen3-6-35b-a3b', 'inkling-2-mini'])
+  logSpy.mockClear()
+  await models(rootDir, ['read', 'ollama'], { json: true })
+  expect(JSON.parse(String(logSpy.mock.calls[0]![0])).map((record: { id: string }) => record.id)).toEqual(['a', 'qwen3-6-35b-a3b', 'inkling-2-mini'])
+})
+
+test('models add refuses an invalid or taken id without writing', async () => {
+  await writeCatalogue()
+  await writeEnv()
+
+  await models(rootDir, ['add', 'Qwen3.6', 'qwen3.6:35b-a3b'])
+  expect(logErrorMock).toHaveBeenCalledWith(expect.stringContaining('Invalid model id "Qwen3.6"'))
+  expect(process.exitCode).toBe(1)
+
+  process.exitCode = 0
+  await models(rootDir, ['add', 'a-1', 'other:1b'])
+  expect(logErrorMock).toHaveBeenCalledWith('Invalid model id "a-1": a-1 is already in the catalogue')
+  expect(process.exitCode).toBe(1)
+  await expect(readFile(join(rootDir, ...LOCAL_FILE), 'utf-8')).rejects.toThrow()
+})
+
+test('models add asks for what is missing, with an optional memory estimate, and warns off the ollama engine', async () => {
+  await writeCatalogue()
+  await writeEnv()
+  textMock.mockResolvedValueOnce(' qwen3.6:27b ').mockResolvedValueOnce('qwen3-6-27b').mockResolvedValueOnce('22')
+
+  await models(rootDir, ['add'])
+
+  expect(textMock).toHaveBeenCalledTimes(3)
+  expect((await readLocal()).models).toEqual([{ id: 'qwen3-6-27b', label: 'qwen3.6:27b', ollama: { model: 'qwen3.6:27b', memory: 22 } }])
+  // AI_ENGINE=vllm in the fixture: the entry is served by ollama only
+  expect(logWarnMock).toHaveBeenCalledWith('qwen3-6-27b is served by ollama only, run `pnpm run config AI_ENGINE ollama` to use it')
+})
+
+test('models add leaves everything untouched when a prompt is cancelled', async () => {
+  await writeCatalogue()
+  await writeEnv()
+  textMock.mockResolvedValueOnce('qwen3.6:27b').mockResolvedValueOnce(CANCEL as never)
+
+  await models(rootDir, ['add'])
+
+  await expect(readFile(join(rootDir, ...LOCAL_FILE), 'utf-8')).rejects.toThrow()
+  expect(process.exitCode).toBe(0)
+})
+
+test('validateNewModelId accepts a free DNS label only', () => {
+  expect(validateNewModelId(CATALOGUE as never, 'qwen3-6-27b')).toBeUndefined()
+  expect(validateNewModelId(CATALOGUE as never, 'a')).toBe('a is already in the catalogue')
+  expect(validateNewModelId(CATALOGUE as never, 'qwen3.6')).toContain('DNS labels')
+})
+
+test('models select offers and accepts the models of the local catalogue', async () => {
+  await writeCatalogue()
+  await writeEnv(ENV_CONTENT.replace('AI_ENGINE=vllm', 'AI_ENGINE=ollama').replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=gpu-nvidia'))
+  await models(rootDir, ['add', 'local-1', 'local:1b'])
+
+  await models(rootDir, ['select', 'a,local-1'])
+
+  expect(parseEnvContent(await readFile(join(rootDir, '.env'), 'utf-8')).AI_MODELS).toBe('a,local-1')
 })

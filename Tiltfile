@@ -45,10 +45,11 @@ def verify():
 def load_plan():
   # The resource plan as JSON; an invalid root .env, an AI_MODELS id the engine does not serve on the runtime or
   # an Assistant model that engine no longer serves fails the command, and with it the Tiltfile, with the reason.
-  # quiet=True keeps the JSON out of the log. The plan is built from the root .env and the catalogue, so edits to
+  # quiet=True keeps the JSON out of the log. The plan is built from the root .env and the catalogue (shared and local), so edits to
   # them reload Tilt (and from the Assistant model in ./compose/n8n/.env, which the n8n project watches).
   watch_file('./.env')
   watch_file('./compose/models/models.json')
+  watch_file('./compose/models/models.local.json')
   return decode_json(local('node %s tilt resources --log-level error' % CLI, echo_off=True, quiet=True))
 
 def watch_plan(plan):

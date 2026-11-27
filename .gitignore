@@ -22,6 +22,9 @@ out/
 .next/
 .nuxt/
 
+# Models added with `pnpm run models add`, merged after ./compose/models/models.json
+compose/models/models.local.json
+
 # Environment variables
 .env
 .env.secrets

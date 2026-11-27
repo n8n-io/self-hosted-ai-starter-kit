@@ -1,21 +1,23 @@
 import type { ModelsCatalogue } from '../schemas/models'
 import type { PlatformOptions } from '../utils/platform'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { isCancel, multiselect } from '@clack/prompts'
+import { join, relative } from 'node:path'
+import { isCancel, multiselect, text } from '@clack/prompts'
 import { aiModelsSchema } from '../schemas/config'
+import { modelIdSchema } from '../schemas/models'
 import { assistantStaleWarning } from '../utils/assistant'
 import { parseEnvContent, updateEnvContent } from '../utils/env'
 import { logger } from '../utils/logger'
 import { keyValue, runCommand } from '../utils/format'
-import { currentEngineRuntime, currentGateway, formatModelList, listModels, logGatewayEndpoint, logModelEndpoints, modelOptions, modelsCatalogueFile, parseModelList, readModelsCatalogue, unsupportedModels } from '../utils/models'
+import { addLocalModel, currentEngineRuntime, currentGateway, formatModelList, listModels, logGatewayEndpoint, logModelEndpoints, modelOptions, modelsCatalogueFile, parseModelList, readModelsCatalogue, unsupportedModels } from '../utils/models'
 import { detectPlatform, dockerDownWarning, formatPlatform } from '../utils/platform'
 
 const ENV_FILENAME = '.env'
 
-export const MODELS_SUBCOMMANDS = ['read', 'select'] as const
+export const MODELS_SUBCOMMANDS = ['read', 'select', 'add'] as const
 
 const CANCELLED = 'Selection cancelled. No changes were made.'
+const ADD_CANCELLED = 'Nothing added.'
 
 type Current = Record<string, string>
 
@@ -135,9 +137,106 @@ async function select(rootDir: string, value: string | undefined, docker: Platfo
   logger.outro(`Configuration written to ${ENV_FILENAME}`)
 }
 
-/** `models <read|select> [value] [--json]`, see ../../README.md; `intro: false` leaves the intro of `select` to the caller */
-export async function models(rootDir = process.cwd(), [subcommand, value]: string[] = [], { json = false, intro = true }: { json?: boolean, intro?: boolean } = {}, docker: PlatformOptions = {}) {
-  if (subcommand !== 'read' && subcommand !== 'select') {
+/** The id of a model to add: a DNS label not yet in the catalogue; returns the error message when it is rejected */
+export function validateNewModelId(catalogue: ModelsCatalogue, id: string): string | undefined {
+  const result = modelIdSchema.safeParse(id)
+  if (!result.success)
+    return result.error.issues[0]?.message
+  if (catalogue.models.some(model => model.id === id))
+    return `${id} is already in the catalogue`
+  return undefined
+}
+
+/** The memory estimate of the add prompt: empty for none, else a positive number of GB */
+function parseMemory(value: string): number | undefined {
+  return value.trim() === '' ? undefined : Number(value)
+}
+
+/**
+ * `models add [id] [ollama-tag]`: one ollama model into the gitignored compose/models/models.local.json, merged after
+ * the shared catalogue by every reader (see ../../../../SPEC.md). Both values given write without a prompt; otherwise
+ * the missing ones are asked, plus an optional memory estimate. The id is the user's choice, never derived from the
+ * tag, since it names the docker resources of the model; the label is the tag. vllm entries need per-model serve
+ * arguments and are not offered here.
+ */
+async function add(rootDir: string, id: string | undefined, tag: string | undefined): Promise<void> {
+  logger.intro('n8n-starter models add')
+  const catalogue = await readModelsCatalogue(rootDir)
+  const interactive = id === undefined || tag === undefined
+
+  let model = tag
+  if (model === undefined) {
+    const answer = await text({
+      message: 'The ollama tag of the model, as in ollama pull (for example qwen3.6:35b-a3b)',
+      validate: value => (value ?? '').trim() === '' ? 'The tag must not be empty' : undefined,
+    })
+    if (isCancel(answer)) {
+      logger.cancel(ADD_CANCELLED)
+      return
+    }
+    model = answer.trim()
+  }
+  if (model.trim() === '') {
+    logger.error('The ollama tag must not be empty')
+    process.exitCode = 1
+    return
+  }
+
+  let modelId = id
+  if (modelId === undefined) {
+    const answer = await text({
+      message: 'The id of the model in AI_MODELS and its docker names: lowercase letters, digits and inner dashes',
+      validate: value => validateNewModelId(catalogue, value ?? ''),
+    })
+    if (isCancel(answer)) {
+      logger.cancel(ADD_CANCELLED)
+      return
+    }
+    modelId = answer
+  } else {
+    const problem = validateNewModelId(catalogue, modelId)
+    if (problem !== undefined) {
+      logger.error(`Invalid model id "${modelId}": ${problem}`)
+      process.exitCode = 1
+      return
+    }
+  }
+
+  let memory: number | undefined
+  if (interactive) {
+    const answer = await text({
+      message: 'The memory the model needs in GB, shown by models select (empty for unknown)',
+      validate: (value) => {
+        const parsed = parseMemory(value ?? '')
+        return parsed === undefined || (Number.isFinite(parsed) && parsed > 0) ? undefined : 'A positive number of GB, or empty'
+      },
+    })
+    if (isCancel(answer)) {
+      logger.cancel(ADD_CANCELLED)
+      return
+    }
+    memory = parseMemory(answer)
+  }
+
+  const file = await addLocalModel(rootDir, { id: modelId, label: model, ollama: { model, ...(memory === undefined ? {} : { memory }) } })
+  logger.success(`Added ${modelId} (ollama ${model}) to ${relative(rootDir, file)}`)
+
+  // the entry has an ollama block only: on another engine models select does not offer it
+  let current: Current = {}
+  try {
+    current = parseEnvContent(await readFile(join(rootDir, ENV_FILENAME), 'utf-8'))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+      throw error
+  }
+  if (currentEngineRuntime(current).engine !== 'ollama')
+    logger.warn(`${modelId} is served by ollama only, run ${runCommand('config AI_ENGINE ollama')} to use it`)
+  logger.outro(`Select it with ${runCommand(`models select ${modelId}`)}`)
+}
+
+/** `models <read|select|add> [value] [value] [--json]`, see ../../README.md; `intro: false` leaves the intro of `select` to the caller */
+export async function models(rootDir = process.cwd(), [subcommand, value, second]: string[] = [], { json = false, intro = true }: { json?: boolean, intro?: boolean } = {}, docker: PlatformOptions = {}) {
+  if (subcommand !== 'read' && subcommand !== 'select' && subcommand !== 'add') {
     logger.error(`${subcommand === undefined ? 'Missing' : `Unknown`} sub-command${subcommand === undefined ? '' : ` "${subcommand}"`} for models. Expected one of: ${MODELS_SUBCOMMANDS.join(', ')}`)
     process.exitCode = 1
     return
@@ -145,6 +244,8 @@ export async function models(rootDir = process.cwd(), [subcommand, value]: strin
   try {
     if (subcommand === 'read')
       await read(rootDir, value, json)
+    else if (subcommand === 'add')
+      await add(rootDir, value, second)
     else
       await select(rootDir, value, docker, intro)
   } catch (error) {

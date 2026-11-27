@@ -436,7 +436,7 @@ test.each([
 
 test('the repository catalogue and template defaults produce a valid plan for every variant, engine, gateway and with the Assistant', async () => {
   const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
-  const catalogue = await readModelsCatalogue(repoRoot)
+  const catalogue = await readModelsCatalogue(repoRoot, { local: false })
   const template = parseEnvContent(await readFile(join(repoRoot, '.env.template'), 'utf-8')) as unknown as Config
 
   for (const N8N_VARIANT of N8N_VARIANTS) {
