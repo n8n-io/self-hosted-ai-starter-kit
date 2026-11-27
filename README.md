@@ -103,6 +103,8 @@ Ollama pulls every selected model into one server; vLLM runs one container per m
 | LiteLLM gateway (`pnpm run config AI_GATEWAY litellm`) | OpenAI, one for every model | `http://litellm:4000/v1`, the model name is its id | `pnpm run secrets read LITELLM_MASTER_KEY` |
 | Ollama running natively on macOS | Ollama | `http://host.docker.internal:11434` | none |
 
+Docker on a Mac has no access to the Apple GPU, so the kit's Ollama and vLLM run on the CPU there, which is slow for larger models. For GPU speed, install Ollama natively, leave `AI_MODELS` empty and use the last row above.
+
 `pnpm run models read` lists the catalogue, and `pnpm run models select` prints the endpoint of every model you picked. To run an ollama model the catalogue does not list, add it for your machine: `pnpm run models add qwen3-6-35b-a3b qwen3.6:35b-a3b`, then `pnpm run models select qwen3-6-35b-a3b`. It lands in the gitignored `compose/models/models.local.json`. Memory, runtimes and adding a model: [SPEC.md](./SPEC.md#composemodels-engines-and-the-model-catalogue).
 
 ### n8n Assistant
