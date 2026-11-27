@@ -74,11 +74,11 @@ function fakeDocker(networks: string[], { docker = '29.8.2', compose = '5.5.0', 
 }
 
 /** Fixed host values so the platform line does not depend on the machine running the tests */
-const HOST = { arch: 'arm64', os: 'linux' as const, totalmem: 32 * 1024 ** 3, exists: async () => false }
+const HOST = { arch: 'arm64', os: 'linux' as const, totalmem: 32 * 1024 ** 3, exists: async () => false, tilt: async () => 'v0.37.7, built 2026-01-01\n' }
 const DETECTED_LINE = 'Detected docker aarch64, 8 cpus, 16 GB memory (Docker Desktop), host linux/arm64 32 GB, no gpu'
 
 const NODE = process.version.slice(1)
-const REQUIREMENT_LINES = [`Found node ${NODE} (24.0.0 or newer required)`, 'Found docker 29.8.2 (25.0.0 or newer required)', 'Found docker compose 5.5.0 (2.24.0 or newer required)']
+const REQUIREMENT_LINES = [`Found node ${NODE} (24.0.0 or newer required)`, 'Found docker 29.8.2 (25.0.0 or newer required)', 'Found docker compose 5.5.0 (2.24.0 or newer required)', 'Found tilt 0.37.7 (0.37.7 or newer required)']
 
 const failingDocker: DockerRunner = async () => {
   throw new Error('Cannot connect to the Docker daemon')
@@ -150,7 +150,7 @@ test('fails when docker cannot be queried', async () => {
   expect(result.ok).toBe(false)
   expect(result.dockerError).toBe('Cannot connect to the Docker daemon')
   expect(result.networks).toEqual([])
-  expect(result.requirements.map(check => check.ok)).toEqual([true, false, false])
+  expect(result.requirements.map(check => check.ok)).toEqual([true, false, false, true])
 })
 
 test('fails when docker is older than the minimum', async () => {

@@ -6,6 +6,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { verify } from '../src/commands/verify'
 import { setLogLevel } from '../src/utils/logger'
 
+/** A tilt that meets the requirement, so the result does not depend on the machine running the tests */
+const TILT = async () => 'v0.37.7, built 2026-01-01\n'
+
 // Unlike the other command tests this one keeps the real clack output and
 // captures stdout, to prove what actually reaches the terminal (or the Tilt log).
 
@@ -47,7 +50,7 @@ test('verify writes nothing to stdout at the error level when the environment is
   await addTemplate('compose/n8n', true)
   setLogLevel('error')
 
-  await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private']) })
+  await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private']), tilt: TILT })
 
   expect(stdout()).toBe('')
 })
@@ -57,7 +60,7 @@ test('verify writes only the failed checks at the error level', async () => {
   await addTemplate('compose/postgres', true)
   setLogLevel('error')
 
-  await verify(rootDir, { run: fakeDocker(['n8n-starter-public']) })
+  await verify(rootDir, { run: fakeDocker(['n8n-starter-public']), tilt: TILT })
 
   const output = stdout()
   expect(output).toContain('Missing compose/n8n/.env')
@@ -70,7 +73,7 @@ test('verify writes only the failed checks at the error level', async () => {
 test('verify writes the full report at the default level', async () => {
   await addTemplate('compose/n8n', true)
 
-  await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private']) })
+  await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private']), tilt: TILT })
 
   const output = stdout()
   expect(output).toContain('n8n-starter verify')

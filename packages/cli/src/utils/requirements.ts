@@ -1,17 +1,33 @@
 import type { DockerOptions } from './docker'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { runDocker } from './docker'
+import { logger } from './logger'
+
+const execFileAsync = promisify(execFile)
 
 /**
  * The minimum tool versions this repository runs on, checked by `verify` (see ../../../../SPEC.md). Mirrored by
- * the Prerequisites of ../../../../README.md and `engines.node` of the root package.json.
+ * the Prerequisites of ../../../../README.md, `engines.node` of the root package.json and, for tilt,
+ * `version_settings()` of the ../../../../Tiltfile.
  */
 export const REQUIREMENTS = {
   node: '24.0.0',
   docker: '25.0.0',
   compose: '2.24.0',
+  tilt: '0.37.7',
 } as const
 
-export type RequirementName = 'node' | 'docker' | 'docker compose'
+export type RequirementName = 'node' | 'docker' | 'docker compose' | 'tilt'
+
+/** Runs the tilt CLI with the given arguments and resolves with its stdout. */
+export type TiltRunner = (args: string[]) => Promise<string>
+
+export const runTilt: TiltRunner = async (args) => {
+  logger.debug(`tilt ${args.join(' ')}`)
+  const { stdout } = await execFileAsync('tilt', args)
+  return stdout
+}
 
 export interface RequirementCheck {
   name: RequirementName
@@ -26,6 +42,8 @@ export interface RequirementCheck {
 export interface RequirementOptions extends DockerOptions {
   /** The node version to check instead of the running one (tests) */
   nodeVersion?: string
+  /** The tilt CLI to query instead of the installed one (tests) */
+  tilt?: TiltRunner
 }
 
 export type Version = [major: number, minor: number, patch: number]
@@ -58,6 +76,8 @@ function check(name: RequirementName, minimum: string, text: string): Requiremen
 }
 
 function failed(name: RequirementName, minimum: string, error: unknown): RequirementCheck {
+  if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+    return { name, minimum, ok: false, error: 'not installed' }
   const message = (error as Error).message ?? String(error)
   return { name, minimum, ok: false, error: message.split('\n')[0]!.trim() }
 }
@@ -83,7 +103,16 @@ export async function checkComposeVersion({ run = runDocker }: DockerOptions = {
   }
 }
 
-/** Every requirement in a fixed order: node, docker, docker compose. Never throws: a tool that cannot be queried fails its check. */
-export async function checkRequirements({ nodeVersion, ...docker }: RequirementOptions = {}): Promise<RequirementCheck[]> {
-  return [checkNodeVersion(nodeVersion), await checkDockerVersion(docker), await checkComposeVersion(docker)]
+/** `tilt version` prints `v0.37.7, built 2026-01-01`; `pnpm run dev` needs it on the PATH */
+export async function checkTiltVersion({ tilt = runTilt }: { tilt?: TiltRunner } = {}): Promise<RequirementCheck> {
+  try {
+    return check('tilt', REQUIREMENTS.tilt, await tilt(['version']))
+  } catch (error) {
+    return failed('tilt', REQUIREMENTS.tilt, error)
+  }
+}
+
+/** Every requirement in a fixed order: node, docker, docker compose, tilt. Never throws: a tool that cannot be queried fails its check. */
+export async function checkRequirements({ nodeVersion, tilt, ...docker }: RequirementOptions = {}): Promise<RequirementCheck[]> {
+  return [checkNodeVersion(nodeVersion), await checkDockerVersion(docker), await checkComposeVersion(docker), await checkTiltVersion({ tilt })]
 }

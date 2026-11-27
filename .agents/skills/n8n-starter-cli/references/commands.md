@@ -14,7 +14,7 @@ Every command takes `rootDir = process.cwd()` (the root scripts run from the rep
 
 ## verify
 
-- `checkRequirements`: node, the docker daemon and docker compose against `REQUIREMENTS`; too old or not queryable fails.
+- `checkRequirements`: node, the docker daemon, docker compose and tilt against `REQUIREMENTS`; too old or not queryable fails.
 - `verifyEnvFiles`: a `.env` next to every template.
 - `checkSecrets` over `readSecretState` and the root config: `missing`, `mismatch` (a link that differs from its source, a derived value that does not match its input) and `required` fail, `unset` is info (an optional prompt, and a conditional link while the root config does not meet its `required`), `ok` success; an invalid manifest is `secretsError`. A check names the file that holds the key, the `.env` or the `.env.secrets`.
 - `verifyDockerNetworks`.

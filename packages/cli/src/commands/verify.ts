@@ -26,7 +26,7 @@ export interface DockerNetworkCheck {
 }
 
 export interface VerifyResult {
-  /** The node, docker and docker compose versions against REQUIREMENTS (see ../utils/requirements.ts) */
+  /** The node, docker, docker compose and tilt versions against REQUIREMENTS (see ../utils/requirements.ts) */
   requirements: RequirementCheck[]
   envFiles: EnvFileCheck[]
   /** Every declared secret of a .env that exists (see ./secrets.ts); empty when a manifest is invalid */
