@@ -24,17 +24,17 @@ const ENV_FILENAME = '.env'
  * (see ../../../../.env.template). AI_MODELS is handed to `models select` (see ./models.ts), and N8N_ASSISTANT
  * also writes the model of the Assistant into compose/n8n/.env.
  */
-export const CONFIG_KEYS = ['N8N_VARIANT', 'N8N_ASSISTANT', 'AI_RUNTIME', 'AI_ENGINE', 'AI_GATEWAY', 'AI_MODELS', 'DOMAIN'] as const
+export const CONFIG_KEYS = ['N8N_VARIANT', 'N8N_ASSISTANT', 'AI_MODELS', 'AI_ENGINE', 'AI_GATEWAY', 'AI_RUNTIME', 'DOMAIN'] as const
 export type ConfigKey = typeof CONFIG_KEYS[number]
 export const configKeySchema = z.enum(CONFIG_KEYS)
 
 export const CONFIG_KEY_DESCRIPTIONS: Record<ConfigKey, string> = {
   N8N_VARIANT: 'Which variant of n8n to run',
   N8N_ASSISTANT: 'The n8n Assistant with its sandbox and web search',
-  AI_RUNTIME: 'The hardware supported ai runtime',
+  AI_MODELS: 'The models of ./compose/models/models.json that start with the stack',
   AI_ENGINE: 'The engine serving the AI models',
   AI_GATEWAY: 'The gateway in front of the AI models',
-  AI_MODELS: 'The models of ./compose/models/models.json that start with the stack',
+  AI_RUNTIME: 'The hardware supported ai runtime',
   DOMAIN: 'The domain to run the docker compose services',
 }
 

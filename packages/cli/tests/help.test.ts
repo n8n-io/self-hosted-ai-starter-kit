@@ -68,7 +68,7 @@ test('the help of one command shows its usage, its sub-commands or notes, and th
   expect(verify).toContain(commandHelp('verify').description)
 
   const config = plain(renderHelp('config'))
-  expect(config).toContain('  KEY: N8N_VARIANT, N8N_ASSISTANT, AI_RUNTIME, AI_ENGINE, AI_GATEWAY, AI_MODELS or DOMAIN')
+  expect(config).toContain('  KEY: N8N_VARIANT, N8N_ASSISTANT, AI_MODELS, AI_ENGINE, AI_GATEWAY, AI_RUNTIME or DOMAIN')
   // the one key with a third argument
   expect(config).toContain('  N8N_ASSISTANT true [model]: an id of AI_MODELS or a cloud model as provider/model')
 })

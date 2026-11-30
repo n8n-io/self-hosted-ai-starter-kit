@@ -21,10 +21,10 @@ def print_hi():
 def print_env(cfg):
   print("📦 N8N_VARIANT:", cfg['N8N_VARIANT'])
   print("✨ N8N_ASSISTANT:", cfg['N8N_ASSISTANT'])
-  print("🧠 AI_RUNTIME:", cfg['AI_RUNTIME'])
+  print("🧩 AI_MODELS:", ', '.join(cfg['AI_MODELS']) or '(none)')
   print("🤖 AI_ENGINE:", cfg['AI_ENGINE'])
   print("🚪 AI_GATEWAY:", cfg['AI_GATEWAY'] or '(none)')
-  print("🧩 AI_MODELS:", ', '.join(cfg['AI_MODELS']) or '(none)')
+  print("🧠 AI_RUNTIME:", cfg['AI_RUNTIME'])
   print("🌐 DOMAIN:", cfg['DOMAIN'])
 
 def verify():

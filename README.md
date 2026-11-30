@@ -55,7 +55,7 @@ pnpm install
 pnpm run build
 # create a .env next to every .env.template (AI_RUNTIME from the detected platform), fill its secrets and create the n8n-starter-public / n8n-starter-private docker networks
 pnpm run setup
-# pick one of N8N_VARIANT, N8N_ASSISTANT, AI_RUNTIME, AI_ENGINE, AI_GATEWAY, AI_MODELS or DOMAIN and configure it interactively
+# pick one of N8N_VARIANT, N8N_ASSISTANT, AI_MODELS, AI_ENGINE, AI_GATEWAY, AI_RUNTIME or DOMAIN and configure it interactively
 pnpm run config
 # or name the key, or the key and its value to skip the prompts
 pnpm run config N8N_VARIANT enterprise
@@ -133,7 +133,7 @@ pnpm run config N8N_ASSISTANT false
 ```text
 .
 ├── Tiltfile                  # Tilt orchestration of every compose project
-├── .env.template             # N8N_VARIANT, N8N_ASSISTANT, AI_RUNTIME, AI_ENGINE, AI_GATEWAY, AI_MODELS, DOMAIN
+├── .env.template             # N8N_VARIANT, N8N_ASSISTANT, AI_MODELS, AI_ENGINE, AI_GATEWAY, AI_RUNTIME, DOMAIN
 ├── compose/                  # the service catalogue, one compose project per directory
 │   ├── package.json          # n8n-service-catalogue: runs lint.mjs; .dclintrc and .compose-lint.yml beside it
 │   ├── proxy/                # traefik, docker-socket-proxy
@@ -202,7 +202,7 @@ Two external docker networks, created by `pnpm run setup`: `n8n-starter-public` 
 
 ### Configuration
 
-- The root `.env` steers the environment: `N8N_VARIANT`, `N8N_ASSISTANT`, `AI_RUNTIME`, `AI_ENGINE`, `AI_GATEWAY`, `AI_MODELS`, `DOMAIN`. Edit it with `pnpm run config` (`AI_MODELS` also with `pnpm run models select`; `N8N_ASSISTANT` also picks the model of the Assistant, which goes into `compose/n8n/.env`) or by hand.
+- The root `.env` steers the environment: `N8N_VARIANT`, `N8N_ASSISTANT`, `AI_MODELS`, `AI_ENGINE`, `AI_GATEWAY`, `AI_RUNTIME`, `DOMAIN`. Edit it with `pnpm run config` (`AI_MODELS` also with `pnpm run models select`; `N8N_ASSISTANT` also picks the model of the Assistant, which goes into `compose/n8n/.env`) or by hand.
 - Each service keeps its own `.env` next to its compose file, generated from the committed `.env.template`, with the secret keys filled by `setup` as the committed `.env.json` beside it declares (random values once, the n8n copy of the postgres password and the hash of the n8n owner password kept in sync). A secret no container reads, the owner password itself, lives in a `.env.secrets` beside the `.env`. Only the templates and manifests are committed. `pnpm run secrets read [filter]` prints the secrets, `pnpm run secrets set <KEY>` sets one by hand, the enterprise license key for example.
 - `VOLUMES_PATH` moves all runtime data elsewhere, for example `VOLUMES_PATH=/Volumes/ext/n8n pnpm run dev`. It always points at a `.volumes`-style root.
 - n8n logs to the console, which Tilt shows, and to rotating files in `.volumes/n8n/logs` that outlive the containers: JSON lines, one file per n8n process (`n8n.log`, plus `n8n-worker.log` and `n8n-webhook.log` in queue mode), 10 files of 16 MB each at most. `N8N_LOG_LEVEL`, `N8N_LOG_OUTPUT`, `N8N_LOG_FILE_SIZE_MAX` and `N8N_LOG_FILE_COUNT_MAX` in `compose/n8n/.env` change that.
