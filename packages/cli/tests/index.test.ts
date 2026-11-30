@@ -169,15 +169,30 @@ test.each([
 })
 
 test.each([
-  [['n8n', 'export'], ['export'], false],
-  [['n8n', 'import'], ['import'], false],
-  [['n8n', 'import', '--yes'], ['import'], true],
+  [['n8n', 'export'], ['export'], false, false],
+  [['n8n', 'import'], ['import'], false, false],
+  [['n8n', 'import', '--yes'], ['import'], true, false],
   // the short alias takes no value, so it does not swallow the sub-command
-  [['n8n', '-y', 'import', '-q'], ['import'], true],
-])('%j passes the sub-command and --yes to n8n', async (argv, rest, yes) => {
+  [['n8n', '-y', 'import', '-q'], ['import'], true, false],
+  [['n8n', 'export', '--credentials'], ['export'], false, true],
+  // the flag takes no value either
+  [['n8n', '--credentials', 'import', '--yes'], ['import'], true, true],
+])('%j passes the sub-command, --yes and --credentials to n8n', async (argv, rest, yes, credentials) => {
   await run(argv)
 
-  expect(n8nMock).toHaveBeenCalledWith(process.cwd(), rest, { yes })
+  expect(n8nMock).toHaveBeenCalledWith(process.cwd(), rest, { yes, credentials })
+})
+
+test.each([
+  ['verify', '--credentials'],
+  ['secrets', 'read', '--credentials'],
+])('%s %s rejects --credentials without running', async (...argv) => {
+  await run(argv)
+
+  expect(errorSpy).toHaveBeenCalledWith('--credentials is only accepted by n8n export and n8n import')
+  expect(process.exitCode).toBe(1)
+  expect(verifyMock).not.toHaveBeenCalled()
+  expect(secretsMock).not.toHaveBeenCalled()
 })
 
 test.each([

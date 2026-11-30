@@ -87,6 +87,7 @@ beforeEach(async () => {
   confirmMock.mockReset()
   vi.mocked(clack.log.error).mockClear()
   vi.mocked(clack.log.warn).mockClear()
+  vi.mocked(clack.log.info).mockClear()
   vi.mocked(clack.log.message).mockClear()
   vi.mocked(clack.log.success).mockClear()
   vi.mocked(clack.cancel).mockClear()
@@ -109,10 +110,38 @@ function mode(path: string) {
   return stat(path).then(stats => stats.mode & 0o777)
 }
 
-test('export runs the n8n server CLI in the main container, copies both folders out and removes the container folder', async () => {
+test('export runs the n8n server CLI in the main container for the workflows only and removes the container folder', async () => {
   const docker = fakeDocker({ workflows: { 'w1.json': '{"id":"w1"}', 'w2.json': '{"id":"w2"}' }, credentials: { 'c1.json': '{"id":"c1"}' } })
 
   const counts = await exportN8n(rootDir, docker)
+
+  expect(counts).toEqual({ workflows: 2, credentials: 0 })
+  expect(docker.commands()).toEqual([
+    'ps --status running -q n8n',
+    'exec -T -u node n8n mkdir -m 700 <dir> <dir>/workflows',
+    // every workflow in its current draft: --published would skip the unpublished ones
+    'exec -T -u node n8n n8n export:workflow --all --pretty --separate --output=<dir>/workflows',
+    `cp n8n:<dir>/workflows ${join(rootDir, 'export/workflows')}`,
+    'exec -T -u root n8n rm -rf <dir>',
+  ])
+  expect(await readFile(join(rootDir, 'export/workflows/w1.json'), 'utf-8')).toBe('{"id":"w1"}')
+  // no credential leaves n8n without --credentials
+  expect(existsSync(join(rootDir, 'export/credentials'))).toBe(false)
+})
+
+test('export without credentials leaves the export/credentials of an earlier run alone and does not count it', async () => {
+  await addExport('credentials', { 'earlier.json': '{}' })
+
+  const counts = await exportN8n(rootDir, fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' } }))
+
+  expect(counts).toEqual({ workflows: 1, credentials: 0 })
+  expect(await readdir(join(rootDir, 'export/credentials'))).toEqual(['earlier.json'])
+})
+
+test('export with credentials also exports them decrypted and copies both folders out', async () => {
+  const docker = fakeDocker({ workflows: { 'w1.json': '{"id":"w1"}', 'w2.json': '{"id":"w2"}' }, credentials: { 'c1.json': '{"id":"c1"}' } })
+
+  const counts = await exportN8n(rootDir, { ...docker, credentials: true })
 
   expect(counts).toEqual({ workflows: 2, credentials: 1 })
   expect(docker.commands()).toEqual([
@@ -132,7 +161,7 @@ test('export runs the n8n server CLI in the main container, copies both folders 
 })
 
 test('export keeps the files to their owner, whatever mode n8n wrote them with', async () => {
-  await exportN8n(rootDir, fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' } }))
+  await exportN8n(rootDir, { ...fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' } }), credentials: true })
 
   for (const kind of ['credentials', 'workflows']) {
     expect(await mode(join(rootDir, 'export', kind)), kind).toBe(0o700)
@@ -145,7 +174,7 @@ test('export replaces the previous export, so an item deleted in n8n does not co
   await addExport('credentials', { 'deleted.json': '{}' })
   await writeFile(join(rootDir, 'export/notes.md'), 'mine')
 
-  await exportN8n(rootDir, fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' } }))
+  await exportN8n(rootDir, { ...fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' } }), credentials: true })
 
   expect(await readdir(join(rootDir, 'export/workflows'))).toEqual(['w1.json'])
   expect(await readdir(join(rootDir, 'export/credentials'))).toEqual(['c1.json'])
@@ -156,7 +185,7 @@ test('export replaces the previous export, so an item deleted in n8n does not co
 test('an n8n without workflows or credentials exports nothing instead of failing', async () => {
   await addExport('credentials', { 'deleted.json': '{}' })
 
-  const counts = await exportN8n(rootDir, fakeDocker({ workflows: { 'w1.json': '{}' } }))
+  const counts = await exportN8n(rootDir, { ...fakeDocker({ workflows: { 'w1.json': '{}' } }), credentials: true })
 
   expect(counts).toEqual({ workflows: 1, credentials: 0 })
   expect(await readdir(join(rootDir, 'export/credentials'))).toEqual([])
@@ -192,12 +221,34 @@ test('readExportCounts counts the JSON files per kind, 0 for a missing folder', 
   expect(await readExportCounts(rootDir)).toEqual({ workflows: 2, credentials: 0 })
 })
 
-test('import copies both folders in, hands them to node and imports the credentials before the workflows', async () => {
+test('import copies the workflows in, hands them to node and imports them, leaving export/credentials out', async () => {
   await addExport('workflows', { 'w1.json': '{}', 'w2.json': '{}' })
   await addExport('credentials', { 'c1.json': '{}' })
   const docker = fakeDocker()
 
   const counts = await importN8n(rootDir, docker)
+
+  expect(counts).toEqual({ workflows: 2, credentials: 0 })
+  expect(docker.commands()).toEqual([
+    'ps --status running -q n8n',
+    'exec -T -u node n8n mkdir -m 700 <dir>',
+    `cp ${join(rootDir, 'export/workflows')} n8n:<dir>/workflows`,
+    // docker cp creates the files as root
+    'exec -T -u root n8n chown -R node:node <dir>',
+    'exec -T -u node n8n n8n import:workflow --separate --input=<dir>/workflows',
+    'exec -T -u root n8n rm -rf <dir>',
+  ])
+  expect(Object.values(docker.copiedIn)).toEqual([['w1.json', 'w2.json']])
+  // an earlier export with credentials is named, never skipped silently
+  expect(clack.log.info).toHaveBeenCalledWith('export/credentials holds 1 credential(s) that are not imported: add them with `pnpm run import --credentials`')
+})
+
+test('import with credentials copies both folders in and imports the credentials before the workflows', async () => {
+  await addExport('workflows', { 'w1.json': '{}', 'w2.json': '{}' })
+  await addExport('credentials', { 'c1.json': '{}' })
+  const docker = fakeDocker()
+
+  const counts = await importN8n(rootDir, { ...docker, credentials: true })
 
   expect(counts).toEqual({ workflows: 2, credentials: 1 })
   expect(docker.commands()).toEqual([
@@ -212,6 +263,7 @@ test('import copies both folders in, hands them to node and imports the credenti
     'exec -T -u root n8n rm -rf <dir>',
   ])
   expect(Object.values(docker.copiedIn)).toEqual([['c1.json'], ['w1.json', 'w2.json']])
+  expect(clack.log.info).not.toHaveBeenCalled()
 })
 
 test('import skips a kind without files', async () => {
@@ -219,7 +271,7 @@ test('import skips a kind without files', async () => {
   await mkdir(join(rootDir, 'export/credentials'))
   const docker = fakeDocker()
 
-  expect(await importN8n(rootDir, docker)).toEqual({ workflows: 1, credentials: 0 })
+  expect(await importN8n(rootDir, { ...docker, credentials: true })).toEqual({ workflows: 1, credentials: 0 })
 
   expect(docker.commands().filter(command => command.includes('credentials'))).toEqual([])
   expect(docker.commands()).toContain('exec -T -u node n8n n8n import:workflow --separate --input=<dir>/workflows')
@@ -228,9 +280,20 @@ test('import skips a kind without files', async () => {
 test('import without an export fails before asking docker', async () => {
   const docker = fakeDocker()
 
-  await expect(importN8n(rootDir, docker)).rejects.toThrow('No workflow or credential file in export/workflows or export/credentials')
+  await expect(importN8n(rootDir, docker)).rejects.toThrow('No workflow file in export/workflows')
+  await expect(importN8n(rootDir, { ...docker, credentials: true })).rejects.toThrow('No workflow or credential file in export/workflows or export/credentials')
 
   expect(docker.calls).toEqual([])
+})
+
+test('import without credentials fails on an export that holds credentials only', async () => {
+  await addExport('credentials', { 'c1.json': '{}' })
+  const docker = fakeDocker()
+
+  await expect(importN8n(rootDir, docker)).rejects.toThrow('No workflow file in export/workflows')
+
+  expect(docker.calls).toEqual([])
+  expect(clack.log.info).toHaveBeenCalledWith(expect.stringContaining('export/credentials holds 1 credential(s) that are not imported'))
 })
 
 test('a declined import leaves n8n untouched', async () => {
@@ -248,7 +311,7 @@ test('a failed import still removes the container folder with the credentials', 
   await addExport('credentials', { 'c1.json': '{}' })
   const docker = fakeDocker({ failOn: 'import:credentials' })
 
-  await expect(importN8n(rootDir, docker)).rejects.toThrow('boom')
+  await expect(importN8n(rootDir, { ...docker, credentials: true })).rejects.toThrow('boom')
 
   expect(docker.commands().at(-1)).toBe('exec -T -u root n8n rm -rf <dir>')
 })
@@ -256,24 +319,45 @@ test('a failed import still removes the container folder with the credentials', 
 test('a container folder that cannot be removed is named in a warning without hiding the result', async () => {
   const docker = fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' }, failOn: 'rm' })
 
-  expect(await exportN8n(rootDir, docker)).toEqual({ workflows: 1, credentials: 1 })
+  expect(await exportN8n(rootDir, { ...docker, credentials: true })).toEqual({ workflows: 1, credentials: 1 })
 
   expect(clack.log.warn).toHaveBeenCalledWith(expect.stringMatching(/^Could not remove \/tmp\/n8n-starter-[0-9a-f]{12} inside the n8n container, it may hold credentials in plain text: /))
 })
 
-test('n8n export reports the counts and warns about the plain text credentials', async () => {
-  await n8n(rootDir, ['export'], {}, fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' } }))
+test('the warning about a leftover container folder does not mention credentials when none were moved', async () => {
+  const docker = fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' }, failOn: 'rm' })
+
+  expect(await exportN8n(rootDir, docker)).toEqual({ workflows: 1, credentials: 0 })
+
+  expect(clack.log.warn).toHaveBeenCalledWith(expect.stringMatching(/^Could not remove \/tmp\/n8n-starter-[0-9a-f]{12} inside the n8n container: /))
+})
+
+test('n8n export reports the workflows only and exports no credential', async () => {
+  const docker = fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' } })
+
+  await n8n(rootDir, ['export'], {}, docker)
 
   expect(clack.intro).toHaveBeenCalledWith('n8n-starter n8n export')
+  expect(docker.commands().filter(command => command.includes('credentials'))).toEqual([])
+  expect(clack.log.success).toHaveBeenCalledTimes(1)
   expect(clack.log.success).toHaveBeenCalledWith('Exported 1 workflow(s) to export/workflows')
-  expect(clack.log.success).toHaveBeenCalledWith('Exported 1 credential(s) to export/credentials')
-  expect(clack.log.warn).toHaveBeenCalledWith(expect.stringContaining('export/credentials holds the credentials in plain text'))
+  expect(clack.log.warn).not.toHaveBeenCalled()
   expect(clack.outro).toHaveBeenCalledWith('Import them with `pnpm run import`')
   expect(process.exitCode).toBe(previousExitCode)
 })
 
-test('n8n export without credentials does not warn', async () => {
-  await n8n(rootDir, ['export'], {}, fakeDocker({ workflows: { 'w1.json': '{}' } }))
+test('n8n export --credentials reports both counts and warns about the plain text credentials', async () => {
+  await n8n(rootDir, ['export'], { credentials: true }, fakeDocker({ workflows: { 'w1.json': '{}' }, credentials: { 'c1.json': '{}' } }))
+
+  expect(clack.log.success).toHaveBeenCalledWith('Exported 1 workflow(s) to export/workflows')
+  expect(clack.log.success).toHaveBeenCalledWith('Exported 1 credential(s) to export/credentials')
+  expect(clack.log.warn).toHaveBeenCalledWith(expect.stringContaining('export/credentials holds the credentials in plain text'))
+  expect(clack.outro).toHaveBeenCalledWith('Import them with `pnpm run import --credentials`')
+  expect(process.exitCode).toBe(previousExitCode)
+})
+
+test('n8n export --credentials of an n8n without credentials does not warn', async () => {
+  await n8n(rootDir, ['export'], { credentials: true }, fakeDocker({ workflows: { 'w1.json': '{}' } }))
 
   expect(clack.log.success).toHaveBeenCalledWith('Exported 0 credential(s) to export/credentials')
   expect(clack.log.warn).not.toHaveBeenCalled()
@@ -287,7 +371,7 @@ test('n8n export names the fix when n8n is not running', async () => {
   expect(process.exitCode).toBe(1)
 })
 
-test('n8n import asks with the counts before it imports', async () => {
+test('n8n import asks with the workflow count and imports the workflows only', async () => {
   await addExport('workflows', { 'w1.json': '{}', 'w2.json': '{}' })
   await addExport('credentials', { 'c1.json': '{}' })
   confirmMock.mockResolvedValue(true)
@@ -295,8 +379,27 @@ test('n8n import asks with the counts before it imports', async () => {
 
   await n8n(rootDir, ['import'], { interactive: true }, docker)
 
-  expect(confirmMock).toHaveBeenCalledWith({ message: 'Import 2 workflow(s) and 1 credential(s) into the running n8n? Items with the same id are overwritten.', initialValue: false })
+  expect(confirmMock).toHaveBeenCalledWith({ message: 'Import 2 workflow(s) into the running n8n? Items with the same id are overwritten.', initialValue: false })
+  expect(docker.commands().filter(command => command.includes('credentials'))).toEqual([])
   expect(docker.commands()).toContain('exec -T -u node n8n n8n import:workflow --separate --input=<dir>/workflows')
+  expect(clack.log.success).toHaveBeenCalledTimes(1)
+  expect(clack.log.success).toHaveBeenCalledWith('Imported 2 workflow(s)')
+  expect(clack.outro).toHaveBeenCalledWith('2 item(s) imported.')
+  expect(process.exitCode).toBe(previousExitCode)
+})
+
+test('n8n import --credentials asks with both counts before it imports', async () => {
+  await addExport('workflows', { 'w1.json': '{}', 'w2.json': '{}' })
+  await addExport('credentials', { 'c1.json': '{}' })
+  confirmMock.mockResolvedValue(true)
+  const docker = fakeDocker()
+
+  await n8n(rootDir, ['import'], { interactive: true, credentials: true }, docker)
+
+  expect(confirmMock).toHaveBeenCalledWith({ message: 'Import 2 workflow(s) and 1 credential(s) into the running n8n? Items with the same id are overwritten.', initialValue: false })
+  expect(docker.commands()).toContain('exec -T -u node n8n n8n import:credentials --separate --input=<dir>/credentials')
+  expect(docker.commands()).toContain('exec -T -u node n8n n8n import:workflow --separate --input=<dir>/workflows')
+  expect(clack.log.success).toHaveBeenCalledWith('Imported 1 credential(s)')
   expect(clack.log.success).toHaveBeenCalledWith('Imported 2 workflow(s)')
   expect(clack.log.info).toHaveBeenCalledWith('Imported workflows are unpublished: publish them in n8n')
   expect(clack.outro).toHaveBeenCalledWith('3 item(s) imported.')
@@ -344,8 +447,16 @@ test('n8n import without a terminal and without --yes fails instead of ending on
 test('n8n import names the fix when there is no export', async () => {
   await n8n(rootDir, ['import'], { yes: true }, fakeDocker())
 
-  expect(clack.log.error).toHaveBeenCalledWith('No workflow or credential file in export/workflows or export/credentials')
+  expect(clack.log.error).toHaveBeenCalledWith('No workflow file in export/workflows')
   expect(clack.log.message).toHaveBeenCalledWith('Create them with `pnpm run export`', { symbol: '💡' })
+  expect(process.exitCode).toBe(1)
+})
+
+test('n8n import --credentials names the export with credentials when there is none', async () => {
+  await n8n(rootDir, ['import'], { yes: true, credentials: true }, fakeDocker())
+
+  expect(clack.log.error).toHaveBeenCalledWith('No workflow or credential file in export/workflows or export/credentials')
+  expect(clack.log.message).toHaveBeenCalledWith('Create them with `pnpm run export --credentials`', { symbol: '💡' })
   expect(process.exitCode).toBe(1)
 })
 

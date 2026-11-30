@@ -51,7 +51,7 @@ export async function run(argv: string[]) {
   const args = parse(argv, {
     // The parser types a flag by its raw key before resolving aliases, so a
     // short alias that is not listed here would swallow the next token as its value
-    boolean: ['help', 'version', 'quiet', 'json', 'yes', 'h', 'v', 'q', 'y'],
+    boolean: ['help', 'version', 'quiet', 'json', 'yes', 'credentials', 'h', 'v', 'q', 'y'],
     string: ['log-level'],
     alias: { h: 'help', v: 'version', q: 'quiet', y: 'yes' },
   })
@@ -123,6 +123,13 @@ export async function run(argv: string[]) {
     return
   }
 
+  const credentials = args.credentials === true
+  if (credentials && command !== 'n8n') {
+    console.error('--credentials is only accepted by n8n export and n8n import')
+    process.exitCode = 1
+    return
+  }
+
   switch (command) {
     case 'setup':
       await setup()
@@ -143,7 +150,7 @@ export async function run(argv: string[]) {
       await secrets(process.cwd(), rest, { json })
       break
     case 'n8n':
-      await n8n(process.cwd(), rest, { yes })
+      await n8n(process.cwd(), rest, { yes, credentials })
       break
     case 'tilt':
       await tilt(process.cwd(), rest)

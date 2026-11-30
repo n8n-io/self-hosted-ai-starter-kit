@@ -50,10 +50,10 @@ export const COMMAND_HELP = {
   },
   n8n: {
     usage: 'n8n <export|import>',
-    description: 'Move the workflows and credentials of the running n8n to and from the export folder with the n8n server CLI',
+    description: 'Move the workflows of the running n8n to and from the export folder with the n8n server CLI; --credentials adds the credentials',
     subcommands: [
-      { name: 'export', usage: 'n8n export', description: 'Write every workflow (its current draft) and every credential (decrypted, plain text) of the running n8n to export/workflows and export/credentials, one JSON file each, replacing the previous export' },
-      { name: 'import', usage: 'n8n import [--yes]', description: 'Import export/credentials, then export/workflows into the running n8n after a confirmation (--yes skips it): items with the same id are overwritten, workflows arrive unpublished' },
+      { name: 'export', usage: 'n8n export [--credentials]', description: 'Write every workflow (its current draft) of the running n8n to export/workflows, one JSON file each, replacing the previous export; --credentials also writes every credential (decrypted, plain text) to export/credentials' },
+      { name: 'import', usage: 'n8n import [--credentials] [--yes]', description: 'Import export/workflows into the running n8n after a confirmation (--yes skips it): items with the same id are overwritten, workflows arrive unpublished; --credentials imports export/credentials first' },
     ],
   },
   tilt: {
@@ -77,6 +77,7 @@ export const OPTIONS = [
   { usage: '    --log-level <lvl>', description: 'One of silent, error, warn, info or debug (default: info)' },
   { usage: '    --json', description: 'Print JSON instead of text (verify, models read and secrets read)' },
   { usage: '-y, --yes', description: 'Skip the confirmation (n8n import)' },
+  { usage: '    --credentials', description: 'Also move the credentials, decrypted in plain text (n8n export and n8n import)' },
 ] as const
 
 export function isCommand(value: string | undefined): value is Command {
