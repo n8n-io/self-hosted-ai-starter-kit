@@ -14,7 +14,7 @@ The default is the smallest useful stack: the `dev` variant (one n8n container o
 
 ### 2. Production-Shaped, Not Production-Hardened
 
-The n8n variants mirror n8n's own deployment options, so you can learn queue mode, task runners or the enterprise features locally before you need them. The compose files follow the same rules a production host would (pinned images, healthchecks, generated secrets, no host ports) and run without Tilt. The kit itself is still a local environment: it serves plain HTTP on `*.n8n.localhost` and does not set out to secure, back up or scale an internet-facing instance.
+The n8n variants mirror n8n's own deployment options, so you can learn queue mode, task runners or the enterprise features locally before you need them. The compose files follow the same rules a production host would (pinned images, healthchecks, generated secrets, no host port except Traefik's `127.0.0.1:80`) and run without Tilt. The kit itself is still a local environment: it serves plain HTTP on `*.n8n.localhost` and does not set out to secure, back up or scale an internet-facing instance.
 
 ### 3. Curated, Not Exhaustive
 
@@ -36,7 +36,7 @@ Grouped like the [compose/](./compose/) directory:
 
 - **n8n**: the `dev`, `build`, `community` and `enterprise` variants and the services they need, such as task runners, workers and webhook processors
 - **models**: Ollama and vLLM, the shared [model catalogue](./compose/models/models.json) and the hardware runtimes (Apple silicon, x86 CPUs, NVIDIA and AMD GPUs), plus a gateway in front of them
-- **storage**: the databases, caches and object storage the n8n variants use, with their admin UIs
+- **storage**: the databases and caches the n8n variants use, and object storage (garage) for n8n's S3 binary data, which is not wired up yet, with their admin UIs
 - **services**: the supporting services AI workflows build on, such as the Qdrant vector store
 - **proxy**: Traefik and the read-only docker socket proxy that route `<service>.n8n.localhost`
 

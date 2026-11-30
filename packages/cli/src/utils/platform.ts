@@ -150,7 +150,7 @@ export function formatPlatform({ host, docker, gpu, memory }: Platform): string 
 export function dockerDownWarning(platform: Platform): string | undefined {
   if (platform.docker !== undefined)
     return undefined
-  return 'No usable answer from `docker info` (Docker is not running, not reachable, or printed something unexpected): the detection falls back to the host, without the docker memory or an nvidia gpu.'
+  return 'No usable answer from `docker info` (Docker is not running, not reachable, or printed something unexpected): the detection falls back to the host, without the docker memory or an nvidia gpu. Check that Docker is running and `docker info` works.'
 }
 
 /**

@@ -114,7 +114,7 @@ export async function setup(rootDir = process.cwd(), docker: PlatformOptions = {
     platform = await detectPlatform(docker)
     logger.info(`Detected ${formatPlatform(platform)}`)
     if (platform.docker === undefined) {
-      logger.error(`${dockerDownWarning(platform)} Run ${runCommand('setup')} again once it does.`)
+      logger.error(`${dockerDownWarning(platform)} Then run ${runCommand('setup')} again.`)
       process.exitCode = 1
       logger.outro('Nothing was changed.')
       return
