@@ -3,6 +3,7 @@ packages/cli/tests/requirements.test.ts
   s_144c945641828f::t_42cce53028d045 57
 SPEC.md
   s_144c945641828f::t_5108e763bf371a 320
+  s_144c945641828f::t_59d5dd6f505ad5 31
 packages/cli/src/utils/requirements.ts
   s_144c945641828f::t_cb0d9af82256c1 2-3,5-7,11-12,18,21-30,45-46,79-80,106-117
 .agents/skills/compose-catalogue/references/mirrors.md
