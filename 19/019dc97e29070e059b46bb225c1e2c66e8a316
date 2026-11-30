@@ -2,6 +2,7 @@ packages/cli/tests/platform.test.ts
   s_144c945641828f::t_160d2ff26042b7 3,97-98
 SPEC.md
   s_144c945641828f::t_160d2ff26042b7 181
+  s_144c945641828f::t_9d987cb4a11a23 319
 packages/cli/src/commands/setup.ts
   s_144c945641828f::t_160d2ff26042b7 15,91-100
 packages/cli/src/commands/models.ts
