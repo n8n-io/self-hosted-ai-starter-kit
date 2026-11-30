@@ -139,7 +139,7 @@ test('setup signs off with the n8n logo, the ready line and the next steps after
   await setup(rootDir, { run: fakeDocker(), ...HOST })
 
   expect(clack.log.message).toHaveBeenCalledExactlyOnceWith(renderBanner(), { withGuide: false, spacing: 0 })
-  expect(vi.mocked(clack.log.message).mock.calls[0]![0]).toEqual(expect.arrayContaining([`   ${READY}`, `   ${nextSteps()}`]))
+  expect(vi.mocked(clack.log.message).mock.calls[0]![0]).toEqual(expect.arrayContaining([READY, ...nextSteps()].map(line => `   ${line}`)))
   expect(vi.mocked(clack.log.message).mock.invocationCallOrder[0]).toBeGreaterThan(vi.mocked(clack.outro).mock.invocationCallOrder[0]!)
 })
 
