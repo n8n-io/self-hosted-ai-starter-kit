@@ -14,7 +14,7 @@ Every command takes `rootDir = process.cwd()` (the root scripts run from the rep
 
 ## verify
 
-- `checkRequirements`: node, the docker daemon and docker compose against `REQUIREMENTS`; too old or not queryable fails.
+- `checkRequirements`: node, the docker daemon, docker compose and tilt against `REQUIREMENTS`; too old or not queryable fails.
 - `verifyEnvFiles`: a `.env` next to every template.
 - `checkSecrets` over `readSecretState` and the root config: `missing`, `mismatch` (a link that differs from its source, a derived value that does not match its input) and `required` fail, `unset` is info (an optional prompt, and a conditional link while the root config does not meet its `required`), `ok` success; an invalid manifest is `secretsError`. A check names the file that holds the key, the `.env` or the `.env.secrets`.
 - `verifyDockerNetworks`.
@@ -38,7 +38,7 @@ Every command takes `rootDir = process.cwd()` (the root scripts run from the rep
 
 ## models read [filter] [--json]
 
-- `readModelsCatalogue`, `listModels(catalogue, filter)`: engines in `AI_ENGINES` order, models in catalogue order, kept when the engine or id contains the filter, case-insensitive.
+- `readModelsCatalogue` (the shared catalogue, then the local `models.local.json` of `models add` when it exists; `{ local: false }` reads the shared one only, as the repository tests do), `listModels(catalogue, filter)`: engines in `AI_ENGINES` order, models in catalogue order, kept when the engine or id contains the filter, case-insensitive.
 - Text: per record a header `<engine>/<id>` and `keyValue` lines for `model`, `label`, `args`, `memory`, `note`, `runtimes` (joined with `,`) when present, a blank line between records. `{ json: true }`: the records as one array. `console.log` once, nothing else on stdout.
 - Exit 1 naming the file when the catalogue is missing or invalid, or the filter when nothing matches; 1 listing `read, select` on a missing or unknown sub-command.
 
@@ -49,6 +49,12 @@ Every command takes `rootDir = process.cwd()` (the root scripts run from the rep
 - Otherwise `promptModels`: `detectPlatform` (info line `Detected …`), multiselect over the engine's entries (`modelOptions` with the docker memory: an estimate above it is pointed out in yellow on a cpu runtime, never disabled), runtime-incompatible ones disabled, current ids preselected, skipped (`''`) when nothing runs on the runtime.
 - `updateEnvContent` with `AI_MODELS` only; write; `logModelEndpoints`; a warning from `assistantStaleWarning` when the selection drops the model an activated Assistant runs on.
 - Exit 1 on a rejected value or a missing `.env` or catalogue; a cancel leaves the file untouched.
+
+## models add [id] [ollama-tag]
+
+- `readModelsCatalogue` (both files merged), then the missing values asked with `text`: the tag (not empty), the id (`validateNewModelId`: `modelIdSchema`, not in either file) and, only when something was asked, an optional memory estimate (a positive number of GB). Given values are validated the same way and fail with exit 1 instead of a prompt.
+- `addLocalModel` appends `{ id, label: tag, ollama: { model: tag, memory? } }` to `compose/models/models.local.json` (created with `$schema: ./models.schema.json`), never touching `models.json`; a warning when `AI_ENGINE` of the root `.env` is not ollama (a missing `.env` skips it); the outro names `models select <id>`.
+- A cancel writes nothing. The id is never derived from the tag.
 
 ## tilt resources
 

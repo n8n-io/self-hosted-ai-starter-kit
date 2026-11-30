@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { AI_RUNTIMES } from '../src/schemas/config'
 import { MODEL_ID_MAX_LENGTH, MODEL_ID_PATTERN, modelsCatalogueSchema } from '../src/schemas/models'
-import { currentEngineRuntime, engineEntries, formatMemory, formatModelList, listModels, modelEntries, modelOptions, modelsCatalogueFile, parseModelList, readModelsCatalogue, unsupportedModels, vllmContainerName, vllmEndpoint } from '../src/utils/models'
+import { addLocalModel, currentEngineRuntime, engineEntries, formatMemory, formatModelList, listModels, localModelsCatalogueFile, modelEntries, modelOptions, modelsCatalogueFile, parseModelList, readModelsCatalogue, unsupportedModels, vllmContainerName, vllmEndpoint } from '../src/utils/models'
 
 // a served by both engines, b-1 by ollama on gpu-nvidia only
 const CATALOGUE = {
@@ -177,7 +177,8 @@ test('modelsCatalogueFile points at compose/models/models.json', () => {
 
 test('the repository catalogue is valid, serves every model on both engines and matches the editor schema', async () => {
   const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
-  const catalogue = await readModelsCatalogue(repoRoot)
+  // the shared file only: a models.local.json of the machine running the tests is no part of the repository
+  const catalogue = await readModelsCatalogue(repoRoot, { local: false })
 
   const ids = ['qwen3-5-0-8b', 'qwen3-5-2b', 'qwen3-5-4b']
   expect(catalogue.models.map(model => model.id)).toEqual(ids)
@@ -205,4 +206,31 @@ test('the repository catalogue is valid, serves every model on both engines and 
   expect(schema.$defs.serving.properties.runtimes.items.enum).toEqual([...AI_RUNTIMES])
   expect(schema.$defs.ollama.required).toEqual(['model'])
   expect(schema.$defs.vllm.required).toEqual(['model', 'args'])
+})
+
+test('the local catalogue is merged after the shared one, optional, and may not repeat a shared id', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'n8n-starter-local-catalogue-'))
+  try {
+    const dir = join(root, 'compose', 'models')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'models.json'), JSON.stringify({ models: [{ id: 'a', label: 'A', ollama: { model: 'a:1b' } }] }))
+
+    // no local file: the shared catalogue alone
+    expect((await readModelsCatalogue(root)).models.map(model => model.id)).toEqual(['a'])
+
+    const file = await addLocalModel(root, { id: 'b', label: 'b:2b', ollama: { model: 'b:2b', memory: 3 } })
+    expect(file).toBe(localModelsCatalogueFile(root))
+    expect((await readModelsCatalogue(root)).models.map(model => model.id)).toEqual(['a', 'b'])
+    expect((await readModelsCatalogue(root, { local: false })).models.map(model => model.id)).toEqual(['a'])
+    await expect(addLocalModel(root, { id: 'a', label: 'a', ollama: { model: 'a:2b' } })).rejects.toThrow('Model id a is already in the catalogue')
+    await expect(addLocalModel(root, { id: 'b', label: 'b', ollama: { model: 'b:3b' } })).rejects.toThrow('Model id b is already in the catalogue')
+
+    // a local id that repeats a shared one, or a broken local file, fails naming the local file
+    await writeFile(file, JSON.stringify({ models: [{ id: 'a', label: 'A', ollama: { model: 'a:7b' } }] }))
+    await expect(readModelsCatalogue(root)).rejects.toThrow(`Invalid model catalogue ${file}: a already in`)
+    await writeFile(file, '{ nope')
+    await expect(readModelsCatalogue(root)).rejects.toThrow(`Invalid model catalogue ${file}`)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

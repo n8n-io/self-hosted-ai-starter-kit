@@ -1,7 +1,7 @@
 import type { DockerRunner } from '../src/utils/docker'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from 'vitest'
-import { checkComposeVersion, checkDockerVersion, checkNodeVersion, checkRequirements, parseVersion, REQUIREMENTS, satisfiesMinimum } from '../src/utils/requirements'
+import { checkComposeVersion, checkDockerVersion, checkNodeVersion, checkRequirements, checkTiltVersion, parseVersion, REQUIREMENTS, satisfiesMinimum } from '../src/utils/requirements'
 
 test('parses the first major.minor.patch of a version string', () => {
   expect(parseVersion('v24.15.0')).toEqual([24, 15, 0])
@@ -54,12 +54,33 @@ test('fails a tool that is too old or cannot be queried without throwing', async
   expect(await checkDockerVersion({ run: async () => 'garbage' })).toMatchObject({ ok: false, error: 'unrecognised version "garbage"' })
 })
 
-test('checks node, docker and docker compose in that order', async () => {
+test('checks node, docker, docker compose and tilt in that order', async () => {
   const run: DockerRunner = async args => args[0] === 'compose' ? '2.24.0' : '25.0.0'
 
-  const checks = await checkRequirements({ run, nodeVersion: 'v24.0.0' })
+  const checks = await checkRequirements({ run, nodeVersion: 'v24.0.0', tilt: async () => 'v0.37.7, built 2026-01-01\n' })
 
-  expect(checks.map(check => `${check.name} ${check.ok}`)).toEqual(['node true', 'docker true', 'docker compose true'])
+  expect(checks.map(check => `${check.name} ${check.ok}`)).toEqual(['node true', 'docker true', 'docker compose true', 'tilt true'])
+})
+
+test('queries the tilt version and fails a tilt that is missing or too old', async () => {
+  const calls: string[][] = []
+  const notInstalled = Object.assign(new Error('spawn tilt ENOENT'), { code: 'ENOENT' })
+
+  expect(await checkTiltVersion({ tilt: async (args) => {
+    calls.push(args)
+    return 'v0.37.7, built 2026-01-01\n'
+  } })).toEqual({ name: 'tilt', minimum: REQUIREMENTS.tilt, installed: '0.37.7', ok: true })
+  expect(calls).toEqual([['version']])
+  expect(await checkTiltVersion({ tilt: async () => 'v0.33.2, built 2024-01-01\n' })).toMatchObject({ installed: '0.33.2', ok: false })
+  expect(await checkTiltVersion({ tilt: async () => {
+    throw notInstalled
+  } })).toEqual({ name: 'tilt', minimum: REQUIREMENTS.tilt, ok: false, error: 'not installed' })
+})
+
+test('the Tiltfile version_settings() mirrors the tilt requirement', async () => {
+  const tiltfile = await readFile(new URL('../../../Tiltfile', import.meta.url), 'utf-8')
+
+  expect(tiltfile).toContain(`version_settings(constraint='>=${REQUIREMENTS.tilt}')`)
 })
 
 test('the root package.json engines.node mirrors the node requirement', async () => {

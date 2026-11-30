@@ -54,16 +54,17 @@ export const COMMAND_HELP = {
     examples: ['pnpm run config', 'pnpm run config N8N_VARIANT build', 'pnpm run config N8N_ASSISTANT true anthropic/claude-opus-5-5'],
   },
   models: {
-    usage: 'models <read|select>',
+    usage: 'models <read|select|add>',
     description: 'The model catalogue and the models that start with the stack',
     notes: [
       'filter: part of an engine or model id',
       'ids: comma separated, "" clears the list',
     ],
-    examples: ['pnpm run models read vllm', 'pnpm run models select', 'pnpm run models select qwen3-5-0-8b,qwen3-5-2b'],
+    examples: ['pnpm run models read vllm', 'pnpm run models select', 'pnpm run models select qwen3-5-0-8b,qwen3-5-2b', 'pnpm run models add qwen3-6-35b-a3b qwen3.6:35b-a3b'],
     subcommands: [
       { name: 'read', usage: 'models read [filter] [--json]', description: 'List the model catalogue' },
       { name: 'select', usage: 'models select [ids]', description: 'Choose the models that start with the stack' },
+      { name: 'add', usage: 'models add [id] [ollama-tag]', description: 'Add an ollama model for this machine only' },
     ],
   },
   secrets: {

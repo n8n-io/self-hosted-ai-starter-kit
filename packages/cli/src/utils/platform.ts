@@ -143,6 +143,17 @@ export function formatPlatform({ host, docker, gpu, memory }: Platform): string 
 }
 
 /**
+ * The warning for a detection without the daemon's answer, whether `docker info` failed (docker down or
+ * unreachable) or printed a line parseDockerInfo rejects: the host stands in, so the docker memory and the
+ * nvidia runtime are unknown and the suggestion may be wrong; nothing when the daemon answered
+ */
+export function dockerDownWarning(platform: Platform): string | undefined {
+  if (platform.docker !== undefined)
+    return undefined
+  return 'No usable answer from `docker info` (Docker is not running, not reachable, or printed something unexpected): the detection falls back to the host, without the docker memory or an nvidia gpu. Check that Docker is running and `docker info` works.'
+}
+
+/**
  * The warning for an AI_RUNTIME that is not the one the platform suggests, naming the config command that
  * sets it; nothing when they agree or nothing was suggested. A warning only: cpu-x86-64 on Apple silicon
  * (emulation) and a cpu runtime on a gpu machine are legitimate choices (see ../../../../SPEC.md).
