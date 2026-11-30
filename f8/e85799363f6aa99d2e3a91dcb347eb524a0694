@@ -21,10 +21,15 @@ SPEC.md
   s_144c945641828f::t_feb9d97ba379f6 187,324
 packages/cli/src/help.ts
   s_144c945641828f::t_6a34dae15662a8 57
+  s_144c945641828f::t_13ff4b2b5317e0 63,67
 packages/cli/tests/models.test.ts
   s_144c945641828f::t_efb9bf7446c007 9
   s_144c945641828f::t_6e638b3cf18b65 180-181,210-235
   s_144c945641828f::t_5b1c59a93115ec 236
+README.md
+  s_144c945641828f::t_49f4669c452ef4 106,185
+packages/cli/README.md
+  s_144c945641828f::t_49f4669c452ef4 80
 ---
 {
   "schema_version": "authorship/3.0.0",
