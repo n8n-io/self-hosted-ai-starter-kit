@@ -1,0 +1,49 @@
+packages/cli/README.md
+  s_144c945641828f::t_feb9d97ba379f6 91
+packages/cli/src/utils/models.ts
+  s_144c945641828f::t_997c026662fe7e 2-3,8-9
+  s_144c945641828f::t_ca1cdd8ecd3fa3 36-42,49-50,53-59,65-98
+  s_144c945641828f::t_0ab3cb0e10f5a1 99
+Tiltfile
+  s_144c945641828f::t_953abe5ad78f83 48,52
+packages/cli/tests/tilt.test.ts
+  s_144c945641828f::t_6e638b3cf18b65 439
+.gitignore
+  s_144c945641828f::t_953abe5ad78f83 25-27
+packages/cli/tests/models-command.test.ts
+  s_144c945641828f::t_6e638b3cf18b65 32-34,60,376-460
+.agents/skills/compose-catalogue/references/models.md
+  s_144c945641828f::t_feb9d97ba379f6 34-37
+packages/cli/src/commands/models.ts
+  s_144c945641828f::t_6a34dae15662a8 4-5,7,12,17,20,140-239,247-248
+.agents/skills/n8n-starter-cli/references/commands.md
+  s_144c945641828f::t_feb9d97ba379f6 41,53-57
+  s_144c945641828f::t_f6711bab738002 58
+README.md
+  s_144c945641828f::t_feb9d97ba379f6 186
+SPEC.md
+  s_144c945641828f::t_feb9d97ba379f6 186,323
+packages/cli/src/help.ts
+  s_144c945641828f::t_953abe5ad78f83 37
+  s_144c945641828f::t_6a34dae15662a8 36,41
+packages/cli/tests/models.test.ts
+  s_144c945641828f::t_efb9bf7446c007 9
+  s_144c945641828f::t_6e638b3cf18b65 180-181,210-235
+  s_144c945641828f::t_5b1c59a93115ec 236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bab4f4cf12120b622b17214ee5ebdf34eccdd549",
+  "prompts": {},
+  "sessions": {
+    "s_144c945641828f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "567dc4f5-e1b4-4c31-a8a5-994339fc894a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jamie Madden <909468+digitalchild@users.noreply.github.com>"
+    }
+  }
+}

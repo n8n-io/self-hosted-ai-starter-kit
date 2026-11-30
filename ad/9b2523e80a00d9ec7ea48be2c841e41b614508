@@ -1,0 +1,21 @@
+SPEC.md
+  s_144c945641828f::t_26a70704324572 133,181
+README.md
+  s_144c945641828f::t_26a70704324572 102-105,112,135-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad9b2523e80a00d9ec7ea48be2c841e41b614508",
+  "prompts": {},
+  "sessions": {
+    "s_144c945641828f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "567dc4f5-e1b4-4c31-a8a5-994339fc894a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jamie Madden <909468+digitalchild@users.noreply.github.com>"
+    }
+  }
+}
