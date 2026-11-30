@@ -8,7 +8,7 @@ import { styleText } from 'node:util'
 import { isCancel, select } from '@clack/prompts'
 import { z } from 'zod'
 import { AI_ENGINES, AI_RUNTIMES, aiEngineSchema, aiGatewaySchema, aiRuntimeSchema, configSchema, DOMAINS, domainSchema, N8N_ASSISTANTS, N8N_VARIANTS, n8nAssistantSchema, n8nVariantSchema } from '../schemas/config'
-import { activatedModels, ASSISTANT_CATALOGUE_FILE, ASSISTANT_ENV_FILE, ASSISTANT_MODEL_API_KEY, ASSISTANT_MODEL_KEY, ASSISTANT_MODEL_URL_KEY, assistantStaleWarning, assistantTarget, cloudModel, cloudModels, parseCloudModel, readAssistantCatalogue, readAssistantEnv, selfHostedAssistant, writeAssistantModel } from '../utils/assistant'
+import { activatedModels, ASSISTANT_ENV_FILE, ASSISTANT_MODEL_API_KEY, assistantStaleWarning, assistantTarget, cloudModel, cloudModels, parseCloudModel, readAssistantCatalogue, readAssistantEnv, selfHostedAssistant, writeAssistantModel } from '../utils/assistant'
 import { parseEnvContent, updateEnvContent } from '../utils/env'
 import { runCommand } from '../utils/format'
 import { logger } from '../utils/logger'
@@ -55,7 +55,7 @@ const CHOICES = {
 } as const
 
 /** What `config DOMAIN` warns about a domain no browser or OS resolves by itself (see ../../../../SPEC.md, section Routing) */
-const UNRESOLVED_DOMAIN_WARNING = 'does not resolve on its own: add the hostnames of the stack to your hosts file, see "Networks and routing" in README.md'
+const UNRESOLVED_DOMAIN_WARNING = 'does not resolve on its own: add the hostnames to your hosts file, see "Service URLs" in README.md'
 
 /**
  * The hint of a key in the key select: its description, then the available values with the current
@@ -96,9 +96,6 @@ async function promptChoice(key: keyof typeof CHOICES, current: Current, detecte
 /** A cloud model or a model of AI_MODELS, as `config N8N_ASSISTANT` writes it into compose/n8n/.env */
 type AssistantSelection = AssistantModel & { kind: 'cloud' | 'self-hosted' }
 
-/** What N8N_ASSISTANT starts beside n8n, see ../../../../compose/n8n/assistant/docker-compose.yml */
-const ASSISTANT_SERVICES = 'sandbox-api, sandbox-runner-1 and searxng of compose/n8n/assistant'
-
 /** The models of AI_MODELS the Assistant can use with the engine and runtime of a root .env */
 function assistantCandidates(catalogue: ModelsCatalogue, current: Current): ModelEntry[] {
   const { engine, runtime } = currentEngineRuntime(current)
@@ -117,13 +114,13 @@ async function promptAssistantModel(models: ModelsCatalogue, providers: Assistan
   const target = assistantTarget(models, engine, runtime, parseModelList(current.AI_MODELS ?? ''), env)
 
   const source = await select<AssistantSelection['kind']>({
-    message: 'The model of the n8n Assistant',
+    message: 'Where does the model of the n8n Assistant run?',
     options: [
       { value: 'cloud', label: 'cloud provider', hint: providers.providers.map(provider => provider.label).join(', ') },
       {
         value: 'self-hosted',
         label: `self-hosted on ${engine}`,
-        hint: candidates.length > 0 ? candidates.map(entry => entry.id).join(', ') : `no model of AI_MODELS runs on ${engine}, run ${runCommand('models select')}`,
+        hint: candidates.length > 0 ? candidates.map(entry => entry.id).join(', ') : `select a model first: ${runCommand('models select')}`,
         disabled: candidates.length === 0,
       },
     ],
@@ -134,7 +131,7 @@ async function promptAssistantModel(models: ModelsCatalogue, providers: Assistan
 
   if (source === 'self-hosted') {
     const id = await select<string>({
-      message: `The model of AI_MODELS, served by ${engine}`,
+      message: `Which model? (served by ${engine})`,
       options: candidates.map(entry => ({ value: entry.id, label: entry.id, hint: `${entry.label}, ${entry.model}` })),
       initialValue: target.kind === 'self-hosted' ? target.id : undefined,
     })
@@ -145,7 +142,7 @@ async function promptAssistantModel(models: ModelsCatalogue, providers: Assistan
 
   const held = target.kind === 'cloud' && env.model !== undefined ? parseCloudModel(env.model) : undefined
   const providerId = await select<string>({
-    message: 'The cloud provider',
+    message: 'Which cloud provider?',
     options: providers.providers.map(provider => ({ value: provider.id, label: provider.label, hint: provider.models.map(model => model.label).join(', ') })),
     initialValue: providers.providers.find(provider => provider.id === held?.provider)?.id,
   })
@@ -153,7 +150,7 @@ async function promptAssistantModel(models: ModelsCatalogue, providers: Assistan
     return undefined
   const provider = providers.providers.find(candidate => candidate.id === providerId)!
   const modelId = await select<string>({
-    message: `The model of ${provider.label}`,
+    message: `Which ${provider.label} model?`,
     options: provider.models.map(model => ({ value: model.id, label: model.label, hint: [cloudModel(provider.id, model.id), model.note].filter(Boolean).join(', ') })),
     initialValue: provider.models.find(model => model.id === held?.model)?.id,
   })
@@ -172,7 +169,7 @@ async function resolveAssistantModel(rootDir: string, current: Current, model: s
     if (parseCloudModel(model) === undefined)
       throw new Error(`Invalid model "${model}": expected an id of AI_MODELS or provider/model such as ${cloudModels(providers)[0]}`)
     if (!cloudModels(providers).includes(model))
-      logger.warn(`${model} is not one of the recommended models of ${ASSISTANT_CATALOGUE_FILE}`)
+      logger.warn(`${model} is not one of the recommended models`)
     return { kind: 'cloud', model, url: '' }
   }
   const { engine, runtime } = currentEngineRuntime(current)
@@ -215,9 +212,9 @@ async function reportAssistant(rootDir: string, updated: Current, selection: Ass
   const model = selection?.model ?? held.model
   const url = selection === undefined ? held.url : selection.url || undefined
   logger.info(model === undefined
-    ? `The Assistant uses the default model of compose/n8n/docker-compose.yml, run ${runCommand('config N8N_ASSISTANT')} to pick one`
-    : `The Assistant uses ${model}${url === undefined ? '' : ` at ${url}`} (${ASSISTANT_MODEL_KEY}${url === undefined ? '' : ` and ${ASSISTANT_MODEL_URL_KEY}`} of ${ASSISTANT_ENV_FILE})`)
-  logger.info(`It starts ${ASSISTANT_SERVICES}; the sandbox runner is a privileged container, for development and testing only`)
+    ? `The Assistant uses its default model, run ${runCommand('config N8N_ASSISTANT')} to pick one`
+    : `The Assistant uses ${model}${url === undefined ? '' : ` at ${url}`}`)
+  logger.info('Its sandbox runs in a privileged container: for development and testing only')
   try {
     const { engine, runtime } = currentEngineRuntime(updated)
     const target = assistantTarget(await readModelsCatalogue(rootDir), engine, runtime, parseModelList(updated.AI_MODELS ?? ''), { model, url })

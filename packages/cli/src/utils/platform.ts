@@ -150,5 +150,5 @@ export function formatPlatform({ host, docker, gpu, memory }: Platform): string 
 export function runtimeMismatch(platform: Platform, current: AiRuntime): string | undefined {
   if (platform.runtime === undefined || platform.runtime === current)
     return undefined
-  return `AI_RUNTIME=${current} does not match the detected platform (${formatPlatform(platform)}), run ${runCommand(`config AI_RUNTIME ${platform.runtime}`)}`
+  return `AI_RUNTIME=${current} does not match the detected platform, run ${runCommand(`config AI_RUNTIME ${platform.runtime}`)}`
 }

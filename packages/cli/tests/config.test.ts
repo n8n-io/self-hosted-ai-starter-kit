@@ -389,7 +389,7 @@ test('config AI_GATEWAY offers none first, writes the gateway and says where n8n
     initialValue: '',
   }))
   expect(parseEnvContent(await readFile(envPath, 'utf-8')).AI_GATEWAY).toBe('litellm')
-  expect(logInfoMock).toHaveBeenCalledWith('litellm serves every model of AI_MODELS under its id at http://litellm:4000/v1, bearer token LITELLM_MASTER_KEY of compose/models/litellm/.env')
+  expect(logInfoMock).toHaveBeenCalledWith('litellm serves every selected model at http://litellm:4000/v1, API key: `pnpm run secrets read LITELLM_MASTER_KEY`')
 
   // an empty value turns the gateway off again, without a prompt and without an endpoint
   logInfoMock.mockReset()
@@ -511,7 +511,7 @@ test('config AI_RUNTIME warns about a value that does not match the detected pla
   await config(rootDir, ['AI_RUNTIME', 'cpu-x86-64'], platform().options)
 
   expect(parseEnvContent(await readFile(envPath, 'utf-8')).AI_RUNTIME).toBe('cpu-x86-64')
-  expect(logWarnMock).toHaveBeenCalledWith('AI_RUNTIME=cpu-x86-64 does not match the detected platform (docker aarch64, 8 cpus, 16 GB memory (Docker Desktop), host linux/arm64 32 GB, no gpu), run `pnpm run config AI_RUNTIME cpu-arm64`')
+  expect(logWarnMock).toHaveBeenCalledWith('AI_RUNTIME=cpu-x86-64 does not match the detected platform, run `pnpm run config AI_RUNTIME cpu-arm64`')
   expect(process.exitCode).toBe(0)
 })
 
@@ -622,8 +622,8 @@ test('config N8N_ASSISTANT true and false alone flip the toggle and leave the mo
   expect((await readEnv(envPath)).N8N_ASSISTANT).toBe('true')
   expect(await readFile(n8nEnvPath, 'utf-8')).toBe(N8N_ENV)
   // without a model in the file the default of the compose file applies
-  expect(logInfoMock).toHaveBeenCalledWith('The Assistant uses the default model of compose/n8n/docker-compose.yml, run `pnpm run config N8N_ASSISTANT` to pick one')
-  expect(logInfoMock).toHaveBeenCalledWith('It starts sandbox-api, sandbox-runner-1 and searxng of compose/n8n/assistant; the sandbox runner is a privileged container, for development and testing only')
+  expect(logInfoMock).toHaveBeenCalledWith('The Assistant uses its default model, run `pnpm run config N8N_ASSISTANT` to pick one')
+  expect(logInfoMock).toHaveBeenCalledWith('Its sandbox runs in a privileged container: for development and testing only')
 
   logInfoMock.mockReset()
   await config(rootDir, ['N8N_ASSISTANT', 'false'])
@@ -644,7 +644,7 @@ test('config N8N_ASSISTANT true with a cloud model writes it and clears the url 
   expect((await readEnv(envPath)).N8N_ASSISTANT).toBe('true')
   // comments and other keys are kept, the two keys replaced in place
   expect(await readFile(n8nEnvPath, 'utf-8')).toBe(`${N8N_ENV}N8N_INSTANCE_AI_MODEL=anthropic/claude-y\nN8N_INSTANCE_AI_MODEL_URL=\n`)
-  expect(logInfoMock).toHaveBeenCalledWith('The Assistant uses anthropic/claude-y (N8N_INSTANCE_AI_MODEL of compose/n8n/.env)')
+  expect(logInfoMock).toHaveBeenCalledWith('The Assistant uses anthropic/claude-y')
   expect(logWarnMock).not.toHaveBeenCalled()
   expect(selectMock).not.toHaveBeenCalled()
 
@@ -652,7 +652,7 @@ test('config N8N_ASSISTANT true with a cloud model writes it and clears the url 
   await config(rootDir, ['N8N_ASSISTANT', 'true', 'openrouter/vendor/other:free'])
 
   expect((await readEnv(n8nEnvPath)).N8N_INSTANCE_AI_MODEL).toBe('openrouter/vendor/other:free')
-  expect(logWarnMock).toHaveBeenCalledWith('openrouter/vendor/other:free is not one of the recommended models of compose/models/models.cloud.json')
+  expect(logWarnMock).toHaveBeenCalledWith('openrouter/vendor/other:free is not one of the recommended models')
   expect(process.exitCode).toBe(0)
 })
 
@@ -669,7 +669,7 @@ test.each([
 
   expect((await readEnv(envPath)).N8N_ASSISTANT).toBe('true')
   expect(await readEnv(n8nEnvPath)).toEqual({ N8N_VERSION: '1', ...written })
-  expect(logInfoMock).toHaveBeenCalledWith(`The Assistant uses ${written.N8N_INSTANCE_AI_MODEL} at ${written.N8N_INSTANCE_AI_MODEL_URL} (N8N_INSTANCE_AI_MODEL and N8N_INSTANCE_AI_MODEL_URL of compose/n8n/.env)`)
+  expect(logInfoMock).toHaveBeenCalledWith(`The Assistant uses ${written.N8N_INSTANCE_AI_MODEL} at ${written.N8N_INSTANCE_AI_MODEL_URL}`)
   expect(logWarnMock).not.toHaveBeenCalled()
   expect(selectMock).not.toHaveBeenCalled()
   expect(process.exitCode).toBe(0)
@@ -687,7 +687,7 @@ test('config N8N_ASSISTANT asks for the toggle, then a cloud provider and one of
   expect(selectMock).toHaveBeenNthCalledWith(3, expect.objectContaining({
     options: [
       { value: 'cloud', label: 'cloud provider', hint: 'Anthropic, OpenRouter' },
-      { value: 'self-hosted', label: 'self-hosted on ollama', hint: 'no model of AI_MODELS runs on ollama, run `pnpm run models select`', disabled: true },
+      { value: 'self-hosted', label: 'self-hosted on ollama', hint: 'select a model first: `pnpm run models select`', disabled: true },
     ],
     initialValue: 'cloud',
   }))
@@ -814,7 +814,7 @@ test('config N8N_ASSISTANT names the command for the key its model needs and nev
 test('config warns when the Assistant points at a model the new engine no longer serves', async () => {
   const envPath = await writeEnv(ENV_CONTENT.replace('N8N_ASSISTANT=false', 'N8N_ASSISTANT=true').replace('AI_ENGINE=ollama', 'AI_ENGINE=vllm').replace('AI_MODELS=', 'AI_MODELS=a'))
   const n8nEnvPath = await writeAssistant(rootDir, `${N8N_ENV}N8N_INSTANCE_AI_MODEL=Org/A\nN8N_INSTANCE_AI_MODEL_URL=http://vllm-a:8000/v1\n`)
-  const stale = 'N8N_INSTANCE_AI_MODEL=Org/A at http://vllm-a:8000/v1 (compose/n8n/.env) is not a model of AI_MODELS served by ollama on cpu-arm64, run `pnpm run config N8N_ASSISTANT`'
+  const stale = 'The Assistant model Org/A is not a model of AI_MODELS served by ollama on cpu-arm64, run `pnpm run config N8N_ASSISTANT`'
 
   await config(rootDir, ['AI_ENGINE', 'ollama'])
 

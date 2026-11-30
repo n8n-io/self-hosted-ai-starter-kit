@@ -196,7 +196,7 @@ async function runExport(rootDir: string, credentials: boolean, docker: DockerOp
   if (credentials) {
     logger.success(`Exported ${counts.credentials} credential(s) to ${EXPORT_DIRNAME}/credentials`)
     if (counts.credentials > 0)
-      logger.warn(`${EXPORT_DIRNAME}/credentials holds the credentials in plain text: the folder is gitignored, delete it when it is no longer needed`)
+      logger.warn(`${EXPORT_DIRNAME}/credentials holds the credentials in plain text: delete it when you are done`)
   }
   logger.outro(`Import them with ${runCommand(credentials ? 'import --credentials' : 'import')}`)
 }
@@ -233,7 +233,7 @@ async function runImport(rootDir: string, { yes, credentials, interactive }: N8n
   logger.success(`Imported ${counts.workflows} workflow(s)`)
   if (counts.workflows > 0) {
     logger.info('Imported workflows are unpublished: publish them in n8n')
-    logger.info('A workflow that was published before the import keeps its schedule triggers until n8n restarts, unless n8n runs in queue mode')
+    logger.info('Workflows published before the import keep their schedule triggers until n8n restarts (not in queue mode)')
   }
   logger.outro(`${counts.workflows + counts.credentials} item(s) imported.`)
 }

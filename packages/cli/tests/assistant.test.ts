@@ -111,12 +111,12 @@ test('the model of compose/n8n/.env is a cloud model, a model of AI_MODELS, an e
     const result = target(env, engine, models)
     return result.kind === 'stale' ? result.reason : result.kind
   }
-  expect(stale({ model: 'Org/A', url: 'http://vllm-a-1:8000/v1' })).toBe('N8N_INSTANCE_AI_MODEL=Org/A at http://vllm-a-1:8000/v1 (compose/n8n/.env) is not a model of AI_MODELS served by ollama on cpu-arm64')
+  expect(stale({ model: 'Org/A', url: 'http://vllm-a-1:8000/v1' })).toBe('The Assistant model Org/A is not a model of AI_MODELS served by ollama on cpu-arm64')
   expect(stale({ model: 'a:1b', url: 'http://ollama:11434/v1' }, 'vllm')).toContain('served by vllm on cpu-arm64')
   expect(stale({ model: 'a:1b', url: 'http://ollama:11434/v1' }, 'ollama', [])).toContain('is not a model of AI_MODELS')
-  expect(stale({ model: 'b:70b', url: 'http://ollama:11434/v1' }, 'ollama', ['a-1', 'b'])).toContain('N8N_INSTANCE_AI_MODEL=b:70b')
-  expect(stale({ model: 'Org/A', url: 'http://vllm-b:8000/v1' }, 'vllm')).toContain('at http://vllm-b:8000/v1')
-  expect(stale({ url: 'http://ollama:11434/v1' })).toContain('N8N_INSTANCE_AI_MODEL= at http://ollama:11434/v1')
+  expect(stale({ model: 'b:70b', url: 'http://ollama:11434/v1' }, 'ollama', ['a-1', 'b'])).toContain('The Assistant model b:70b is not')
+  expect(stale({ model: 'Org/A', url: 'http://vllm-b:8000/v1' }, 'vllm')).toContain('The Assistant model Org/A is not')
+  expect(stale({ url: 'http://ollama:11434/v1' })).toContain('The Assistant model (none) is not')
 })
 
 test('reads and writes the model of compose/n8n/.env, keeping comments and other keys', async () => {
@@ -143,7 +143,7 @@ test('the stale warning names the command that fixes it and stays silent while t
   await writeN8nEnv('N8N_INSTANCE_AI_MODEL=Org/A\nN8N_INSTANCE_AI_MODEL_URL=http://vllm-a-1:8000/v1\n')
   const root = { N8N_ASSISTANT: 'true', AI_ENGINE: 'ollama', AI_RUNTIME: 'cpu-arm64', AI_MODELS: 'a-1' }
 
-  expect(await assistantStaleWarning(rootDir, root, CATALOGUE)).toBe('N8N_INSTANCE_AI_MODEL=Org/A at http://vllm-a-1:8000/v1 (compose/n8n/.env) is not a model of AI_MODELS served by ollama on cpu-arm64, run `pnpm run config N8N_ASSISTANT`')
+  expect(await assistantStaleWarning(rootDir, root, CATALOGUE)).toBe('The Assistant model Org/A is not a model of AI_MODELS served by ollama on cpu-arm64, run `pnpm run config N8N_ASSISTANT`')
   expect(await assistantStaleWarning(rootDir, { ...root, AI_ENGINE: 'vllm' }, CATALOGUE)).toBeUndefined()
   expect(await assistantStaleWarning(rootDir, { ...root, N8N_ASSISTANT: 'false' }, CATALOGUE)).toBeUndefined()
   // a root .env written before the key existed

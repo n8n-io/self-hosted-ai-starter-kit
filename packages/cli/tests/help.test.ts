@@ -1,10 +1,12 @@
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 import { CONFIG_KEYS } from '../src/commands/config'
 import { MODELS_SUBCOMMANDS } from '../src/commands/models'
 import { N8N_SUBCOMMANDS } from '../src/commands/n8n'
 import { SECRETS_SUBCOMMANDS } from '../src/commands/secrets'
 import { TILT_SUBCOMMANDS } from '../src/commands/tilt'
-import { commandHelp, COMMANDS, isCommand, OPTIONS, renderHelp, subcommandNames } from '../src/help'
+import { commandHelp, COMMANDS, HELP_FOOTER, isCommand, OPTIONS, renderHelp, subcommandNames } from '../src/help'
 
 /** The help without the colour codes of the usage column (present when the test runner forces colours) */
 function plain(text: string): string {
@@ -27,7 +29,7 @@ test('the table lists every command with the sub-commands of its module and the 
   expect(isCommand(undefined)).toBe(false)
 })
 
-test('the global help lists every command, sub-command and option in one aligned table', () => {
+test('the global help lists every command, sub-command and option in one aligned table, one line each', () => {
   const help = plain(renderHelp())
 
   expect(help).toContain('Usage:\n  n8n-starter <command> [sub-command] [value] [options]')
@@ -35,25 +37,28 @@ test('the global help lists every command, sub-command and option in one aligned
     const entry = commandHelp(command)
     for (const row of entry.subcommands ?? [entry])
       expect(help, row.usage).toContain(`\n  ${row.usage} `)
-    for (const note of entry.notes ?? [])
-      expect(help, note).toContain(note)
+    // the notes and examples of a command are on its own page, which the last line names
+    for (const line of [...entry.notes ?? [], ...entry.examples ?? []])
+      expect(help, line).not.toContain(line)
   }
+  expect(help.endsWith(`\n\n${HELP_FOOTER}\n`)).toBe(true)
   for (const option of OPTIONS)
     expect(help, option.usage).toContain(`\n  ${option.usage}`)
   expect(help).not.toContain('hello')
-  expect(help.endsWith('\n')).toBe(true)
   // within a block every description (and note) starts in the same column
   const lines = help.split('\n')
   for (const heading of ['Commands:', 'Options:']) {
     const start = lines.indexOf(heading) + 1
     const block = lines.slice(start, lines.indexOf('', start))
     expect(block.length, heading).toBeGreaterThan(2)
+    // one line per row: nothing wraps in a terminal of 100 columns
+    expect(Math.max(...block.map(line => line.length)), heading).toBeLessThanOrEqual(100)
     // the padding before a description is the last run of two spaces in the line
     expect(new Set(block.map(line => line.lastIndexOf('  ') + 2)).size, heading).toBe(1)
   }
 })
 
-test('the help of one command shows its usage, its sub-commands or notes, and the options', () => {
+test('the help of one command shows its usage, description, notes, sub-commands and examples', () => {
   const secrets = plain(renderHelp('secrets'))
   expect(secrets).toContain('n8n-starter secrets\n\nUsage:\n  n8n-starter secrets <read|set> [options]')
   expect(secrets).toContain('Sub-commands:')
@@ -61,6 +66,8 @@ test('the help of one command shows its usage, its sub-commands or notes, and th
   expect(secrets).toContain('  secrets set KEY [value]')
   expect(secrets).toContain('  --log-level')
   expect(secrets).not.toContain('models select')
+  expect(secrets).toContain('Examples:\n  pnpm run secrets read compose/n8n\n')
+  expect(secrets.endsWith('\n')).toBe(true)
 
   const verify = plain(renderHelp('verify'))
   expect(verify).toContain('Usage:\n  n8n-starter verify [--json] [options]')
@@ -71,6 +78,40 @@ test('the help of one command shows its usage, its sub-commands or notes, and th
   expect(config).toContain('  KEY: N8N_VARIANT, N8N_ASSISTANT, AI_MODELS, AI_ENGINE, AI_GATEWAY, AI_RUNTIME or DOMAIN')
   // the one key with a third argument
   expect(config).toContain('  N8N_ASSISTANT true [model]: an id of AI_MODELS or a cloud model as provider/model')
+
+  // every page carries the description, the notes and the examples of its command, in that order
+  for (const command of COMMANDS) {
+    const entry = commandHelp(command)
+    const page = plain(renderHelp(command))
+    const positions = [entry.description, ...entry.notes ?? [], 'Examples:', ...entry.examples ?? [], 'Options:'].map(line => page.indexOf(`${line}\n`))
+    expect(positions, command).not.toContain(-1)
+    expect(positions, command).toEqual([...positions].sort((a, b) => a - b))
+  }
+})
+
+test('the help of one command lists only the options it accepts', () => {
+  const usages = (command: Parameters<typeof renderHelp>[0]) => OPTIONS.filter(option => plain(renderHelp(command)).includes(`\n  ${option.usage}`)).map(option => option.usage.trim())
+  const everywhere = ['-h, --help', '-v, --version', '-q, --quiet', '--log-level <lvl>']
+
+  expect(usages(undefined)).toEqual([...everywhere, '--json', '-y, --yes', '--credentials'])
+  for (const command of ['setup', 'reset', 'config', 'tilt'] as const)
+    expect(usages(command), command).toEqual(everywhere)
+  for (const command of ['verify', 'models', 'secrets'] as const)
+    expect(usages(command), command).toEqual([...everywhere, '--json'])
+  expect(usages('n8n')).toEqual([...everywhere, '-y, --yes', '--credentials'])
+})
+
+test('every example runs a script of the root package.json', async () => {
+  const { scripts } = JSON.parse(await readFile(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf-8')) as { scripts: Record<string, string> }
+  for (const command of COMMANDS) {
+    const examples = commandHelp(command).examples ?? []
+    expect(examples.length, command).toBeGreaterThan(0)
+    for (const example of examples) {
+      const [, script] = example.match(/^pnpm run (\S+)/) ?? []
+      expect(script, example).toBeDefined()
+      expect(Object.keys(scripts), example).toContain(script)
+    }
+  }
 })
 
 test('the usage column is highlighted in the accent colour when colours are on and plain when they are off', () => {

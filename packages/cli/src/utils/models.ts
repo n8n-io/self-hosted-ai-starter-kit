@@ -6,6 +6,7 @@ import { styleText } from 'node:util'
 import { z } from 'zod'
 import { AI_ENGINES, AI_RUNTIMES, aiEngineSchema, aiGatewaySchema, aiRuntimeSchema } from '../schemas/config'
 import { modelsCatalogueSchema } from '../schemas/models'
+import { runCommand } from './format'
 import { logger } from './logger'
 
 export interface ModelOption {
@@ -167,7 +168,7 @@ export function currentGateway(current: Record<string, string>): AiGateway | und
 /** Logs where n8n reaches the models through the gateway (see ../../../../SPEC.md) */
 export function logGatewayEndpoint(gateway: AiGateway) {
   const { endpoint, key } = GATEWAYS[gateway]
-  logger.info(`${gateway} serves every model of AI_MODELS under its id at ${endpoint}, bearer token ${key} of compose/models/${gateway}/.env`)
+  logger.info(`${gateway} serves every selected model at ${endpoint}, API key: ${runCommand(`secrets read ${key}`)}`)
 }
 
 /** Logs where n8n reaches the selected models on n8n-starter-private (see ../../../../SPEC.md) */
@@ -179,7 +180,7 @@ export function logModelEndpoints(catalogue: ModelsCatalogue, engine: AiEngine, 
   const served = new Set(engineEntries(catalogue, 'vllm').map(entry => entry.id))
   for (const id of models) {
     if (served.has(id))
-      logger.info(`${id} runs at ${vllmEndpoint(id)}, bearer token VLLM_API_KEY of compose/models/vllm/.env`)
+      logger.info(`${id} runs at ${vllmEndpoint(id)}, API key: ${runCommand('secrets read VLLM_API_KEY')}`)
   }
 }
 

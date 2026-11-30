@@ -117,7 +117,7 @@ export async function setup(rootDir = process.cwd(), docker: PlatformOptions = {
       logger.success(`${status === 'generated' ? 'Generated' : 'Linked'} ${key} in ${relative(rootDir, envPath)}`)
     // a secret kept beside the .env is for a human, a login for example: say where to read it
     for (const dir of new Set(secrets.filter(secret => basename(secret.envPath) === SECRETS_FILENAME).map(secret => relative(rootDir, dirname(secret.envPath)))))
-      logger.info(`${join(dir, SECRETS_FILENAME)} holds secrets no container reads, print them with ${runCommand(`secrets read ${dir}`)}`)
+      logger.info(`Read the secrets of ${dir} with ${runCommand(`secrets read ${dir}`)}`)
     const config = await readRootConfigIfValid(rootDir)
     for (const check of checkSecrets(await readSecretState(rootDir), config)) {
       if (check.status === 'required')
@@ -133,7 +133,7 @@ export async function setup(rootDir = process.cwd(), docker: PlatformOptions = {
   try {
     networks = await ensureDockerNetworks(DOCKER_NETWORKS, docker)
   } catch (error) {
-    logger.error(`Could not create the docker networks ${DOCKER_NETWORKS.join(', ')}. Is Docker installed and running?`)
+    logger.error('Could not create the docker networks. Is Docker installed and running?')
     logger.error((error as Error).message)
     process.exitCode = 1
     failed = true

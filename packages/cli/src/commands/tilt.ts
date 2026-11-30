@@ -156,12 +156,12 @@ export function tiltResources(config: Config, catalogue: ModelsCatalogue, secret
   const served = modelEntries(catalogue, config.AI_ENGINE, config.AI_RUNTIME).map(entry => entry.id)
   const unknown = models.filter(id => !served.includes(id))
   if (unknown.length > 0)
-    throw new Error(`AI_MODELS ${unknown.join(', ')}: not served by ${config.AI_ENGINE} on ${config.AI_RUNTIME}, available: ${served.join(', ') || '(none)'} (see compose/models/models.json)`)
+    throw new Error(`AI_MODELS ${unknown.join(', ')}: not served by ${config.AI_ENGINE} on ${config.AI_RUNTIME}, available: ${served.join(', ') || '(none)'}`)
 
   if (assistant) {
     const target = assistantTarget(catalogue, config.AI_ENGINE, config.AI_RUNTIME, models, assistantEnv)
     if (target.kind === 'stale')
-      throw new Error(`N8N_ASSISTANT: ${target.reason}, run ${runCommand('config N8N_ASSISTANT')}`)
+      throw new Error(`${target.reason}, run ${runCommand('config N8N_ASSISTANT')}`)
   }
 
   const cascade = N8N_VARIANT_CASCADE[config.N8N_VARIANT]

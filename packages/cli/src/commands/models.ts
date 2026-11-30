@@ -35,8 +35,8 @@ async function promptModels(catalogue: ModelsCatalogue, current: Current, docker
   }
   const selected = await multiselect<string>({
     message: engine === 'ollama'
-      ? 'The models the ollama server pulls on start (none keeps the server available for a manual start)'
-      : 'The models to run, one vllm container each',
+      ? 'Which models should ollama pull on start?'
+      : 'Which models should run? (one vllm container each)',
     options,
     initialValues: parseModelList(current.AI_MODELS ?? '').filter(entry => options.some(option => option.value === entry && !option.disabled)),
     required: false,
@@ -52,7 +52,7 @@ export function validateModels(catalogue: ModelsCatalogue, current: Current, val
   const { engine, runtime } = currentEngineRuntime(current)
   const unsupported = unsupportedModels(catalogue, engine, runtime, parseModelList(value))
   if (unsupported.length > 0)
-    return `${unsupported.join(', ')}: not served by ${engine} on ${runtime} (see compose/models/models.json)`
+    return `${unsupported.join(', ')}: not served by ${engine} on ${runtime}, run ${runCommand('models read')} for the list`
   return undefined
 }
 

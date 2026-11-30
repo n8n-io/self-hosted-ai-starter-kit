@@ -273,11 +273,11 @@ test('an activated Assistant fails the plan while its model points at a model se
 
   // the engine changed since the activation
   expect(plan(on, { model: 'Org/A', url: 'http://vllm-a-1:8000/v1' }))
-    .toThrow('N8N_ASSISTANT: N8N_INSTANCE_AI_MODEL=Org/A at http://vllm-a-1:8000/v1 (compose/n8n/.env) is not a model of AI_MODELS served by ollama on cpu-arm64, run `pnpm run config N8N_ASSISTANT`')
+    .toThrow('The Assistant model Org/A is not a model of AI_MODELS served by ollama on cpu-arm64, run `pnpm run config N8N_ASSISTANT`')
   // the model was deselected, or its name edited by hand
   expect(plan({ ...on, AI_MODELS: '' }, { model: 'a:1b', url: 'http://ollama:11434/v1' })).toThrow('is not a model of AI_MODELS served by ollama on cpu-arm64')
-  expect(plan(on, { model: 'a:7b', url: 'http://ollama:11434/v1' })).toThrow('N8N_INSTANCE_AI_MODEL=a:7b at http://ollama:11434/v1')
-  expect(plan(on, { url: 'http://ollama:11434/v1' })).toThrow('N8N_INSTANCE_AI_MODEL= at http://ollama:11434/v1')
+  expect(plan(on, { model: 'a:7b', url: 'http://ollama:11434/v1' })).toThrow('The Assistant model a:7b is not')
+  expect(plan(on, { url: 'http://ollama:11434/v1' })).toThrow('The Assistant model (none) is not')
 
   // switched off, the model is not looked at
   expect(plan({ ...on, N8N_ASSISTANT: 'false', AI_MODELS: '' }, { model: 'a:1b', url: 'http://ollama:11434/v1' })).not.toThrow()
@@ -393,7 +393,7 @@ test('tilt resources reads the model of the Assistant from compose/n8n/.env', as
   await tilt(rootDir, ['resources'])
 
   expect(logSpy).not.toHaveBeenCalled()
-  expect(logErrorMock).toHaveBeenCalledWith('N8N_ASSISTANT: N8N_INSTANCE_AI_MODEL=a:1b at http://ollama:11434/v1 (compose/n8n/.env) is not a model of AI_MODELS served by vllm on cpu-arm64, run `pnpm run config N8N_ASSISTANT`')
+  expect(logErrorMock).toHaveBeenCalledWith('The Assistant model a:1b is not a model of AI_MODELS served by vllm on cpu-arm64, run `pnpm run config N8N_ASSISTANT`')
   expect(process.exitCode).toBe(1)
 
   // what `config N8N_ASSISTANT true a-1` writes for vllm

@@ -96,7 +96,7 @@ test('formats the platform in one line and names the mismatch with its fix', asy
   expect(formatPlatform(down)).toBe('no docker info, host darwin/arm64 24 GB, no gpu')
 
   expect(runtimeMismatch(orbstack, 'cpu-arm64')).toBeUndefined()
-  expect(runtimeMismatch(orbstack, 'cpu-x86-64')).toBe('AI_RUNTIME=cpu-x86-64 does not match the detected platform (docker aarch64, 6 cpus, 14 GB memory (OrbStack), host darwin/arm64 24 GB, no gpu), run `pnpm run config AI_RUNTIME cpu-arm64`')
+  expect(runtimeMismatch(orbstack, 'cpu-x86-64')).toBe('AI_RUNTIME=cpu-x86-64 does not match the detected platform, run `pnpm run config AI_RUNTIME cpu-arm64`')
   expect(runtimeMismatch(nvidia, 'cpu-x86-64')).toContain('run `pnpm run config AI_RUNTIME gpu-nvidia`')
   // nothing suggested, nothing to warn about
   expect(runtimeMismatch({ ...orbstack, runtime: undefined }, 'gpu-amd')).toBeUndefined()

@@ -123,7 +123,7 @@ export function assistantTarget(catalogue: ModelsCatalogue, engine: AiEngine, ru
     return { kind: 'self-hosted', id: match.id }
   if (!isModelServer(url))
     return { kind: 'custom' }
-  return { kind: 'stale', reason: `${ASSISTANT_MODEL_KEY}=${model ?? ''} at ${url} (${ASSISTANT_ENV_FILE}) is not a model of AI_MODELS served by ${engine} on ${runtime}` }
+  return { kind: 'stale', reason: `The Assistant model ${model ?? '(none)'} is not a model of AI_MODELS served by ${engine} on ${runtime}` }
 }
 
 /** The model of the Assistant in compose/n8n/.env; empty while the file does not exist yet */

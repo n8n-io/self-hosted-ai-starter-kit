@@ -189,7 +189,7 @@ test('setup keeps a password beside the .env, derives its hash and says where to
 
   expect(first[0]).toMatch(/^OWNER_PASSWORD_HASH='\$2[aby]\$04\$[./A-Za-z0-9]{53}'\n$/)
   expect(first[1]).toMatch(/\nOWNER_PASSWORD=[0-9a-f]{64}\n$/)
-  expect(clack.log.info).toHaveBeenCalledWith('compose/app/.env.secrets holds secrets no container reads, print them with `pnpm run secrets read compose/app`')
+  expect(clack.log.info).toHaveBeenCalledWith('Read the secrets of compose/app with `pnpm run secrets read compose/app`')
   expect(clack.outro).toHaveBeenCalledWith(expect.stringContaining('2 secret(s) generated, 0 linked.'))
   // the second run generates nothing: the hash still fits its password
   expect([await readFile(join(app, '.env'), 'utf-8'), await readFile(join(app, '.env.secrets'), 'utf-8')]).toEqual(first)

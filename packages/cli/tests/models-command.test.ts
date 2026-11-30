@@ -212,7 +212,7 @@ test('models select names the endpoint of the gateway when AI_GATEWAY is set', a
   await models(rootDir, ['select', 'a-1'], {}, platform().options)
 
   expect(logInfoMock).toHaveBeenCalledWith(expect.stringContaining('a-1 runs at http://vllm-a-1:8000/v1'))
-  expect(logInfoMock).toHaveBeenCalledWith('litellm serves every model of AI_MODELS under its id at http://litellm:4000/v1, bearer token LITELLM_MASTER_KEY of compose/models/litellm/.env')
+  expect(logInfoMock).toHaveBeenCalledWith('litellm serves every selected model at http://litellm:4000/v1, API key: `pnpm run secrets read LITELLM_MASTER_KEY`')
 })
 
 test('models select preselects the current ids that the runtime can run', async () => {
@@ -362,7 +362,7 @@ test('models select warns when it deselects the model the Assistant runs on, and
   // AI_MODELS is written as asked and the model of compose/n8n/.env kept: the plan of `tilt resources` refuses it
   await models(rootDir, ['select', ''])
   expect(parseEnvContent(await readFile(envPath, 'utf-8')).AI_MODELS).toBe('')
-  expect(logWarnMock).toHaveBeenCalledWith('N8N_INSTANCE_AI_MODEL=Org/A at http://vllm-a-1:8000/v1 (compose/n8n/.env) is not a model of AI_MODELS served by vllm on cpu-arm64, run `pnpm run config N8N_ASSISTANT`')
+  expect(logWarnMock).toHaveBeenCalledWith('The Assistant model Org/A is not a model of AI_MODELS served by vllm on cpu-arm64, run `pnpm run config N8N_ASSISTANT`')
 
   logWarnMock.mockReset()
   await writeEnv(content.replace('N8N_ASSISTANT=true', 'N8N_ASSISTANT=false'))

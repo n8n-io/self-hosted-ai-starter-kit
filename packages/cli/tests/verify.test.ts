@@ -396,7 +396,7 @@ test('warns when AI_RUNTIME is not the runtime of the detected platform, without
   expect(result.ok).toBe(true)
   expect(result.platform).toMatchObject({ arch: 'arm64', runtime: 'cpu-arm64', memory: 16 })
   expect(report.info).toEqual([DETECTED_LINE])
-  expect(report.warnings).toEqual(['AI_RUNTIME=cpu-x86-64 does not match the detected platform (docker aarch64, 8 cpus, 16 GB memory (Docker Desktop), host linux/arm64 32 GB, no gpu), run `pnpm run config AI_RUNTIME cpu-arm64`'])
+  expect(report.warnings).toEqual(['AI_RUNTIME=cpu-x86-64 does not match the detected platform, run `pnpm run config AI_RUNTIME cpu-arm64`'])
   expect(report.hints).toEqual([])
 })
 
