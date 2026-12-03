@@ -206,7 +206,7 @@ All compose specs use `n8n-starter-public` and `n8n-starter-private` docker netw
 * `n8n-starter-public` holds traefik and every container it routes to (compose label `traefik.enable=true`).
 * `n8n-starter-private` holds everything traefik does not route to, e.g. databases and storage.
 * `n8n-starter-socket` holds `docker-socket-proxy` and traefik and nothing else. The docker API answers the inspect of a container with its environment, secrets included, so no workflow, model server or database may reach the proxy; the traefik documentation asks for the same, a network [only available for Traefik](https://doc.traefik.io/traefik/reference/install-configuration/providers/docker/#docker-api-access).
-* A routed service that also needs a backend joins the public and the private network (n8n, n8n-webhook, pgadmin, redis-insight, litellm). Traefik joins all three: it routes over the public one and reads the docker API over the socket one.
+* A routed service that also needs a backend joins the public and the private network (n8n, n8n-webhook, pgadmin, redis-insight, litellm). Traefik joins the public and the socket network and not the private one: it routes over the first, as every routed service is on it, and reads the docker API over the second.
 
 | Network | Members |
 | --- | --- |
@@ -214,7 +214,7 @@ All compose specs use `n8n-starter-public` and `n8n-starter-private` docker netw
 | `n8n-starter-private` only | postgres, redis, n8n-runner, n8n-worker, n8n-worker-runner, sandbox-api, sandbox-runner-1, searxng, qdrant, ollama, vllm, litellm-db |
 | `n8n-starter-socket` only | docker-socket-proxy |
 | public and private | n8n, n8n-webhook, pgadmin, redisinsight, litellm |
-| all three | traefik |
+| public and socket | traefik |
 
 The one-shot `sandbox-certs` joins none (`network_mode: none`): it only writes files. The networks are declared as `external` in the compose specs and are created by `pnpm run setup`, so run it once before `pnpm run dev`. Traefik's docker provider is pinned to `network: n8n-starter-public` so it always dials routed containers over the public network, even when they sit on both.
 
