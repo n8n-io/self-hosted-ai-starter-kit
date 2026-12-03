@@ -1,7 +1,7 @@
 import type { Config } from '../schemas/config'
 import type { GenerateSecret, LinkSecret, PromptSecret, SecretEntry, SecretRequired } from '../schemas/secrets'
 import type { DerivedGenerator } from '../utils/generators'
-import { readFile, writeFile } from 'node:fs/promises'
+import { chmod, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { isCancel, password } from '@clack/prompts'
 import { z } from 'zod'
@@ -304,6 +304,8 @@ async function applyUpdates(state: SecretState, updates: Updates) {
     if (path === directory.secretsPath) {
       directory.secretsContent = updateEnvContent(directory.secretsContent ?? SECRETS_HEADER, values)
       await writeFile(path, directory.secretsContent, { mode: 0o600 })
+      // `mode` only applies when the file is created: an existing file keeps its permissions
+      await chmod(path, 0o600)
     } else {
       directory.envContent = updateEnvContent(directory.envContent!, values)
       await writeFile(path, directory.envContent)

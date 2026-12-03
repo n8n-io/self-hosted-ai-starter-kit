@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -567,6 +567,19 @@ test('keeps a password beside the .env and derives the bcrypt hash the container
   // the hash still fits its input, so a second run leaves its salt alone
   expect(await fillSecrets(rootDir)).toEqual([])
   expect(await readFile(join(dir, '.env'), 'utf-8')).toBe(content)
+})
+
+test('a .env.secrets that already exists is restricted to its owner when it is rewritten', async () => {
+  const dir = await ownerFixture()
+  const path = join(dir, '.env.secrets')
+  await writeFile(path, 'OWNER_PASSWORD=\n', { mode: 0o644 })
+  // the mode of writeFile is masked by the umask and ignored for an existing file: set it explicitly
+  await chmod(path, 0o644)
+
+  await fillSecrets(rootDir)
+
+  expect((await env(dir, '.env.secrets')).OWNER_PASSWORD).toMatch(/^[\w-]{22}$/)
+  expect((await stat(path)).mode & 0o077).toBe(0)
 })
 
 test('a derived value follows its input: a stale hash is a mismatch that the next fill repairs', async () => {

@@ -33,7 +33,7 @@ Where things live in `packages/cli`, how the command line is parsed, how `.env` 
 
 ## Command line, options and help
 
-- The command line is `<command> [sub-command] [value] [options]`. `config` takes a key and a value, `models`, `secrets`, `n8n` and `tilt` a sub-command and a value; the other commands reject extra arguments with exit 1.
+- The command line is `<command> [sub-command] [value] [options]`. `config` takes a key and a value, `models`, `secrets`, `n8n` and `tilt` a sub-command and a value; the other commands reject extra arguments with exit 1, and so does a trailing positional beyond what a command takes (`maxPositionals()` in `src/index.ts`: `config` 2, or 3 with `N8N_ASSISTANT`; `n8n` and `tilt` 1; `models` and `secrets` 2, or 3 for `models add` and `secrets set`).
 - `--log-level silent|error|warn|info|debug` (default `info`) and `-q` / `--quiet` (= `error`). An explicit `--log-level` wins over `--quiet`; a bare `--log-level` or an unknown value exits 1 and lists the levels.
 - `--json` is accepted by `verify`, `models read` and `secrets read` (passed as `{ json }`); every other command rejects it with exit 1.
 - `-y` / `--yes` is accepted by `n8n import` and `--credentials` by `n8n export` and `n8n import` (passed as `{ yes, credentials }`); every other command rejects them with exit 1.

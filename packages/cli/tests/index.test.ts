@@ -219,6 +219,36 @@ test('a command without sub-commands rejects extra arguments with its help', asy
 })
 
 test.each([
+  [['config', 'AI_ENGINE', 'vllm', 'AI_MODELS'], 'AI_MODELS', 'config'],
+  [['config', 'N8N_ASSISTANT', 'true', 'some/model', 'extra'], 'extra', 'config'],
+  [['models', 'read', 'a', 'b'], 'b', 'models'],
+  [['models', 'add', 'id', 'tag', 'extra'], 'extra', 'models'],
+  [['secrets', 'set', 'KEY', 'value', 'extra'], 'extra', 'secrets'],
+  [['n8n', 'export', 'extra'], 'extra', 'n8n'],
+  [['tilt', 'resources', 'extra'], 'extra', 'tilt'],
+])('%j refuses the trailing argument instead of dropping it', async (argv, extra, command) => {
+  await run(argv)
+
+  expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`Unexpected argument "${extra}" for ${command}`))
+  expect(logSpy).toHaveBeenCalledWith(expect.stringContaining(`n8n-starter ${command}`))
+  expect(process.exitCode).toBe(1)
+  for (const mock of [configMock, modelsMock, secretsMock, n8nMock, tiltMock])
+    expect(mock).not.toHaveBeenCalled()
+})
+
+test.each([
+  [['config', 'AI_ENGINE', 'vllm'], configMock],
+  [['models', 'add', 'id', 'tag'], modelsMock],
+  [['secrets', 'set', 'KEY', 'value'], secretsMock],
+  [['n8n', 'import'], n8nMock],
+])('%j still dispatches with its full set of arguments', async (argv, mock) => {
+  await run(argv)
+
+  expect(process.exitCode).not.toBe(1)
+  expect(mock).toHaveBeenCalledOnce()
+})
+
+test.each([
   ['models', 'read, select', modelsMock],
   ['secrets', 'read, set', secretsMock],
   ['n8n', 'export, import', n8nMock],

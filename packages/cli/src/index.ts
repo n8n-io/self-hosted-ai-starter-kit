@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import { readFileSync, realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { parse } from '@bomb.sh/args'
 import { config } from './commands/config'
 import { models } from './commands/models'
@@ -38,6 +38,19 @@ export function positionals(argv: string[]): string[] {
 /** The commands that take positional arguments: config its key and value, the others a sub-command and a value */
 function takesPositionals(command: string): boolean {
   return command === 'config' || (isCommand(command) && subcommandNames(command).length > 0)
+}
+
+/**
+ * The most positionals a command takes after its name: config KEY value (and the model of N8N_ASSISTANT), a
+ * sub-command alone for n8n and tilt, a sub-command and a value for models and secrets, two values for
+ * models add and secrets set
+ */
+function maxPositionals(command: string, [first]: string[]): number {
+  if (command === 'config')
+    return first === 'N8N_ASSISTANT' ? 3 : 2
+  if (command === 'n8n' || command === 'tilt')
+    return 1
+  return first === 'add' || first === 'set' ? 3 : 2
 }
 
 /** A usage error: the reason on stderr, the help of the command (or the global one) on stdout, exit code 1 */
@@ -109,6 +122,13 @@ export async function run(argv: string[]) {
     return
   }
 
+  // a trailing argument is refused, never dropped: `config AI_ENGINE vllm AI_MODELS` must not write one value and ignore the rest
+  const max = maxPositionals(command, rest)
+  if (rest.length > max) {
+    usageError(`Unexpected argument "${rest[max]}" for ${command}`, renderHelp(command))
+    return
+  }
+
   const json = args.json === true
   if (json && !(command === 'verify' || ((command === 'models' || command === 'secrets') && rest[0] === 'read'))) {
     console.error('--json is only accepted by verify, models read and secrets read')
@@ -158,6 +178,19 @@ export async function run(argv: string[]) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Whether this file is the process entry: argv[1] is the bin symlink of the package manager, so compare canonical paths */
+function isEntryPoint(): boolean {
+  const entry = process.argv[1]
+  if (!entry)
+    return false
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url))
+  }
+  catch {
+    return false
+  }
+}
+
+if (isEntryPoint()) {
   run(process.argv.slice(2))
 }
