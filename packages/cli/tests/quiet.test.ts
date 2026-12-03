@@ -50,7 +50,7 @@ test('verify writes nothing to stdout at the error level when the environment is
   await addTemplate('compose/n8n', true)
   setLogLevel('error')
 
-  await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private']), tilt: TILT })
+  await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket']), tilt: TILT })
 
   expect(stdout()).toBe('')
 })
@@ -73,7 +73,7 @@ test('verify writes only the failed checks at the error level', async () => {
 test('verify writes the full report at the default level', async () => {
   await addTemplate('compose/n8n', true)
 
-  await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private']), tilt: TILT })
+  await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket']), tilt: TILT })
 
   const output = stdout()
   expect(output).toContain('n8n-starter verify')

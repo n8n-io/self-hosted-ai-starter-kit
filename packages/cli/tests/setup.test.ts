@@ -22,7 +22,7 @@ const DAEMON_VERSION = '27.0.3\n'
 const HOST = { arch: 'x64', os: 'linux' as const, totalmem: 64 * 1024 ** 3, exists: async () => false }
 
 /** Both networks present, the daemon an x86 one unless `info` says otherwise */
-function fakeDocker({ networks = ['n8n-starter-public', 'n8n-starter-private'], info = X86_LINE } = {}): DockerRunner {
+function fakeDocker({ networks = ['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'], info = X86_LINE } = {}): DockerRunner {
   return async (args) => {
     if (args[0] === 'version')
       return DAEMON_VERSION
@@ -133,8 +133,8 @@ test('setup creates the n8n docker networks that are missing', async () => {
 
   await setup(rootDir, { run, ...HOST })
 
-  expect(DOCKER_NETWORKS).toEqual(['n8n-starter-public', 'n8n-starter-private'])
-  expect(created).toEqual(['n8n-starter-public'])
+  expect(DOCKER_NETWORKS).toEqual(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
+  expect(created).toEqual(['n8n-starter-public', 'n8n-starter-socket'])
   expect(await readFile(join(rootDir, 'compose/n8n/.env'), 'utf-8')).toBe('KEY=value\n')
 })
 
@@ -300,7 +300,7 @@ test('setup does not detect the platform without a root template and never touch
     calls.push(args)
     if (args[0] === 'version')
       return DAEMON_VERSION
-    return args[1] === 'ls' ? 'n8n-starter-public\nn8n-starter-private\n' : X86_LINE
+    return args[1] === 'ls' ? 'n8n-starter-public\nn8n-starter-private\nn8n-starter-socket\n' : X86_LINE
   }
 
   await setup(rootDir, { run, ...HOST })

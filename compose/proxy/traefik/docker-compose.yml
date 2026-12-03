@@ -15,6 +15,7 @@ services:
     networks:
       - n8n-starter-public
       - n8n-starter-private
+      - n8n-starter-socket
     healthcheck:
       test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:8082/ping" ]
       interval: 30s
@@ -26,4 +27,6 @@ networks:
   n8n-starter-public:
     external: true
   n8n-starter-private:
+    external: true
+  n8n-starter-socket:
     external: true

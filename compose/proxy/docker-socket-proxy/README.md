@@ -1,6 +1,6 @@
 # docker-socket-proxy
 
-[socket-proxy](https://github.com/linuxserver/docker-socket-proxy) by LinuxServer.io exposes a filtered, read-only view of the Docker socket over HTTP. Traefik reads container labels through it instead of mounting the socket itself; it lives on `n8n-starter-private` only and always starts with Tilt. Networks: [SPEC.md](../../../SPEC.md#docker-networks).
+[socket-proxy](https://github.com/linuxserver/docker-socket-proxy) by LinuxServer.io exposes a filtered, read-only view of the Docker socket over HTTP. Traefik reads container labels through it instead of mounting the socket itself; it lives on `n8n-starter-socket`, a network it shares with traefik alone, and always starts with Tilt. Networks: [SPEC.md](../../../SPEC.md#docker-networks).
 
 - Homepage: <https://www.linuxserver.io/>
 - Repository: <https://github.com/linuxserver/docker-socket-proxy>

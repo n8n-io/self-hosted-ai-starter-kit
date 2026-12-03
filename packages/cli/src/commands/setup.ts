@@ -22,9 +22,10 @@ const ENV_FILENAME = '.env'
  * The compose specs declare these as external networks, so they must exist
  * before `tilt up`. n8n-starter-public holds traefik and every container it routes to
  * (label traefik.enable=true); n8n-starter-private holds everything else, such as
- * databases and storage.
+ * databases and storage; n8n-starter-socket holds docker-socket-proxy and traefik
+ * alone, so no other container reaches the docker API (see ../../../../SPEC.md).
  */
-export const DOCKER_NETWORKS = ['n8n-starter-public', 'n8n-starter-private']
+export const DOCKER_NETWORKS = ['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket']
 
 export interface EnvFileResult {
   templatePath: string

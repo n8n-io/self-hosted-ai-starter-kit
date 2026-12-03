@@ -4,9 +4,9 @@ Reasoning: [SPEC.md](../../../../SPEC.md), sections "Docker networks" and "Routi
 
 ## Networks
 
-- `n8n-starter-public` holds traefik and every container it routes to (`traefik.enable=true`); `n8n-starter-private` holds everything else. A routed service that also needs a backend joins both.
-- Membership today: public only `garage`, `garage-webui`; private only `docker-socket-proxy`, `postgres`, `redis`, `n8n-runner`, `n8n-worker`, `n8n-worker-runner`, `sandbox-api`, `sandbox-runner-1`, `searxng`, `qdrant`, `ollama`, `vllm-*`, `litellm-db` (the one-shot `sandbox-certs` joins none); both `traefik`, `n8n`, `n8n-webhook`, `pgadmin`, `redisinsight`, `litellm`. Update the table in SPEC.md when membership changes.
-- Both networks are `external` and created by `pnpm run setup`; a compose file never creates one.
+- `n8n-starter-public` holds traefik and every container it routes to (`traefik.enable=true`); `n8n-starter-private` holds everything else. A routed service that also needs a backend joins both. `n8n-starter-socket` holds `docker-socket-proxy` and traefik alone: the docker API hands out the environment of every container, so nothing else joins it.
+- Membership today: public only `garage`, `garage-webui`; socket only `docker-socket-proxy`; private only `postgres`, `redis`, `n8n-runner`, `n8n-worker`, `n8n-worker-runner`, `sandbox-api`, `sandbox-runner-1`, `searxng`, `qdrant`, `ollama`, `vllm-*`, `litellm-db` (the one-shot `sandbox-certs` joins none); public and private `n8n`, `n8n-webhook`, `pgadmin`, `redisinsight`, `litellm`; all three `traefik`. Update the table in SPEC.md when membership changes.
+- The networks are `external` and created by `pnpm run setup` (`DOCKER_NETWORKS`); a compose file never creates one.
 
 ## Routing
 

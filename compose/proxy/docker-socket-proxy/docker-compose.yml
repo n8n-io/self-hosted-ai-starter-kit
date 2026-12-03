@@ -9,8 +9,9 @@ services:
       - CONTAINERS=1
       - POST=0
       - LOG_LEVEL=notice
+    # shared with traefik alone: the docker API hands out the environment of every container, see ../../../SPEC.md
     networks:
-      - n8n-starter-private
+      - n8n-starter-socket
     healthcheck:
       test: [ "CMD", "wget", "--spider", "-q", "http://127.0.0.1:2375/_ping" ]
       start_interval: 2s
@@ -25,5 +26,5 @@ services:
       - /run
 
 networks:
-  n8n-starter-private:
+  n8n-starter-socket:
     external: true

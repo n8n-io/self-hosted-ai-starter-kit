@@ -107,10 +107,10 @@ test('reports which docker networks exist by exact name', async () => {
   ])
 })
 
-test('passes when every .env file and both networks exist', async () => {
+test('passes when every .env file and every network exist', async () => {
   await addTemplate('.', true)
   await addTemplate('compose/n8n', true)
-  const run = fakeDocker(['bridge', 'n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['bridge', 'n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const result = await verifyEnvironment(rootDir, { run, ...HOST })
 
@@ -121,7 +121,7 @@ test('passes when every .env file and both networks exist', async () => {
 
 test('fails when a .env file is missing', async () => {
   await addTemplate('compose/n8n', false)
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const result = await verifyEnvironment(rootDir, { run, ...HOST })
 
@@ -139,6 +139,7 @@ test('fails when a docker network is missing', async () => {
   expect(result.networks).toEqual([
     { name: 'n8n-starter-public', exists: true },
     { name: 'n8n-starter-private', exists: false },
+    { name: 'n8n-starter-socket', exists: false },
   ])
 })
 
@@ -155,7 +156,7 @@ test('fails when docker cannot be queried', async () => {
 
 test('fails when docker is older than the minimum', async () => {
   await addTemplate('compose/n8n', true)
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'], { docker: '24.0.7' })
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'], { docker: '24.0.7' })
 
   const result = await verifyEnvironment(rootDir, { run, ...HOST })
 
@@ -166,7 +167,7 @@ test('fails when docker is older than the minimum', async () => {
 
 test('fails when node is older than the minimum', async () => {
   await addTemplate('compose/n8n', true)
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const result = await verifyEnvironment(rootDir, { run, nodeVersion: 'v22.1.0', ...HOST })
 
@@ -175,7 +176,7 @@ test('fails when node is older than the minimum', async () => {
 })
 
 test('passes with no templates when the networks exist', async () => {
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const result = await verifyEnvironment(rootDir, { run, ...HOST })
 
@@ -185,7 +186,7 @@ test('passes with no templates when the networks exist', async () => {
 
 test('verify command exits with code 0 when the environment is complete', async () => {
   await addTemplate('compose/n8n', true)
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const ok = await verify(rootDir, { run, ...HOST })
 
@@ -195,7 +196,7 @@ test('verify command exits with code 0 when the environment is complete', async 
 
 test('verify command exits with code 1 when something is missing', async () => {
   await addTemplate('compose/n8n', false)
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const ok = await verify(rootDir, { run, ...HOST })
 
@@ -205,7 +206,7 @@ test('verify command exits with code 1 when something is missing', async () => {
 
 test('verify logs nothing at the error level when the environment is complete', async () => {
   await addTemplate('compose/n8n', true)
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
   setLogLevel('error')
 
   const ok = await verify(rootDir, { run, ...HOST })
@@ -233,6 +234,7 @@ test('verify logs only the failed checks at the error level', async () => {
     'docker compose 2.23.3 is older than the required 2.24.0',
     'Missing compose/n8n/.env',
     'Missing docker network n8n-starter-private',
+    'Missing docker network n8n-starter-socket',
   ])
   expect(vi.mocked(clack.log.message).mock.calls).toEqual([
     ['Run `pnpm run setup` to create the missing files, secrets and networks.', { symbol: HINT_SYMBOL }],
@@ -245,7 +247,7 @@ test('verify logs only the failed checks at the error level', async () => {
 
 test('fails on an unfilled generated secret and on a link that differs from its source', async () => {
   const { postgres, n8n } = await addSecrets()
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const unfilled = await verifyEnvironment(rootDir, { run, ...HOST })
   await writeFile(join(postgres, '.env'), 'POSTGRES_PASSWORD=abc\n')
@@ -265,7 +267,7 @@ test('fails on a human secret the current root .env requires', async () => {
   const { postgres, n8n } = await addSecrets('enterprise')
   await writeFile(join(postgres, '.env'), 'POSTGRES_PASSWORD=abc\n')
   await writeFile(join(n8n, '.env'), 'N8N_LICENSE_ACTIVATION_KEY=\nDB_POSTGRESDB_PASSWORD=abc\n')
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const result = await verifyEnvironment(rootDir, { run, ...HOST })
 
@@ -276,7 +278,7 @@ test('fails on a human secret the current root .env requires', async () => {
 test('fails on an invalid manifest naming the file', async () => {
   const dir = await addTemplate('compose/n8n', true)
   await writeFile(join(dir, '.env.json'), JSON.stringify({ secrets: { KEY: { source: 'nope' } } }))
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const result = await verifyEnvironment(rootDir, { run, ...HOST })
 
@@ -288,7 +290,7 @@ test('verify logs only the failed secret checks at the error level', async () =>
   const { postgres, n8n } = await addSecrets('enterprise')
   await writeFile(join(postgres, '.env'), 'POSTGRES_PASSWORD=abc\n')
   await writeFile(join(n8n, '.env'), 'N8N_LICENSE_ACTIVATION_KEY=\nDB_POSTGRESDB_PASSWORD=old\n')
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
   setLogLevel('error')
 
   const ok = await verify(rootDir, { run, ...HOST })
@@ -309,7 +311,7 @@ test('the report buckets the lines by level and hints at setup only for what set
   const { postgres, n8n } = await addSecrets('enterprise')
   await writeFile(join(postgres, '.env'), 'POSTGRES_PASSWORD=abc\n')
   await writeFile(join(n8n, '.env'), 'N8N_LICENSE_ACTIVATION_KEY=\nDB_POSTGRESDB_PASSWORD=abc\n')
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const requiredOnly = formatVerifyResult(rootDir, await verifyEnvironment(rootDir, { run, ...HOST }))
   const dockerDown = formatVerifyResult(rootDir, await verifyEnvironment(rootDir, { run: failingDocker, ...HOST }))
@@ -324,7 +326,7 @@ test('the report buckets the lines by level and hints at setup only for what set
 
   expect(requiredOnly).toEqual({
     ok: false,
-    success: [...REQUIREMENT_LINES, 'Found compose/n8n/.env', 'Found compose/storage/postgres/.env', 'Secret DB_POSTGRESDB_PASSWORD set in compose/n8n/.env', 'Secret POSTGRES_PASSWORD set in compose/storage/postgres/.env', 'Found docker network n8n-starter-public', 'Found docker network n8n-starter-private'],
+    success: [...REQUIREMENT_LINES, 'Found compose/n8n/.env', 'Found compose/storage/postgres/.env', 'Secret DB_POSTGRESDB_PASSWORD set in compose/n8n/.env', 'Secret POSTGRES_PASSWORD set in compose/storage/postgres/.env', 'Found docker network n8n-starter-public', 'Found docker network n8n-starter-private', 'Found docker network n8n-starter-socket'],
     info: [DETECTED_LINE],
     warnings: [],
     errors: ['N8N_LICENSE_ACTIVATION_KEY in compose/n8n/.env is required for N8N_VARIANT=enterprise, run `pnpm run secrets set N8N_LICENSE_ACTIVATION_KEY`'],
@@ -344,7 +346,7 @@ test('the report buckets the lines by level and hints at setup only for what set
 })
 
 test('the report warns when no template exists', async () => {
-  const report = formatVerifyResult(rootDir, await verifyEnvironment(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private']), ...HOST }))
+  const report = formatVerifyResult(rootDir, await verifyEnvironment(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket']), ...HOST }))
 
   expect(report.ok).toBe(true)
   expect(report.warnings).toEqual([`No .env.template files found in ${rootDir}`])
@@ -365,7 +367,7 @@ test('verify --json prints the report once and logs nothing', async () => {
     success: [...REQUIREMENT_LINES, 'Found docker network n8n-starter-public'],
     info: [DETECTED_LINE],
     warnings: [],
-    errors: ['Missing compose/n8n/.env', 'Missing docker network n8n-starter-private'],
+    errors: ['Missing compose/n8n/.env', 'Missing docker network n8n-starter-private', 'Missing docker network n8n-starter-socket'],
     hints: ['Run `pnpm run setup` to create the missing files, secrets and networks.'],
   })
   expect(clack.intro).not.toHaveBeenCalled()
@@ -378,7 +380,7 @@ test('verify --json keeps the exit code when the environment is complete', async
   await addTemplate('compose/n8n', true)
   const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
-  const ok = await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private']), ...HOST }, { json: true })
+  const ok = await verify(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket']), ...HOST }, { json: true })
 
   expect(ok).toBe(true)
   expect(process.exitCode).toBe(previousExitCode)
@@ -388,7 +390,7 @@ test('verify --json keeps the exit code when the environment is complete', async
 
 test('warns when AI_RUNTIME is not the runtime of the detected platform, without failing', async () => {
   await addTemplate('.', true, ROOT_ENV.replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=cpu-x86-64'))
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   const result = await verifyEnvironment(rootDir, { run, ...HOST })
   const report = formatVerifyResult(rootDir, result)
@@ -402,8 +404,8 @@ test('warns when AI_RUNTIME is not the runtime of the detected platform, without
 
 test('does not warn when AI_RUNTIME matches the platform, and suggests the gpu runtime of an nvidia daemon', async () => {
   await addTemplate('.', true, ROOT_ENV)
-  const matching = await verifyEnvironment(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private']), ...HOST })
-  const nvidia = await verifyEnvironment(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private'], { info: NVIDIA_LINE }), ...HOST, arch: 'x64' })
+  const matching = await verifyEnvironment(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket']), ...HOST })
+  const nvidia = await verifyEnvironment(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'], { info: NVIDIA_LINE }), ...HOST, arch: 'x64' })
 
   expect(matching.runtimeWarning).toBeUndefined()
   expect(nvidia.platform).toMatchObject({ gpu: 'nvidia', runtime: 'gpu-nvidia', memory: 63 })
@@ -413,7 +415,7 @@ test('does not warn when AI_RUNTIME matches the platform, and suggests the gpu r
 
 test('verify logs the mismatch at the warn level and stays silent about the platform at the error level', async () => {
   await addTemplate('.', true, ROOT_ENV.replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=gpu-amd'))
-  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private'])
+  const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   setLogLevel('warn')
   await verify(rootDir, { run, ...HOST })
