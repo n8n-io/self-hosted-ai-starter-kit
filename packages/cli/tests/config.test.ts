@@ -189,10 +189,15 @@ test('garage has one config file per domain, equal but for the root_domain of it
   const read = (domain: string) => readFile(new URL(`../../../compose/storage/garage/garage.${domain}.toml`, import.meta.url), 'utf-8')
   const [first, ...others] = DOMAINS
   const reference = await read(first)
+  // the container paths the compose file binds to .volumes: what garage writes elsewhere is lost with the container
+  const compose = await readFile(new URL('../../../compose/storage/garage/docker-compose.yml', import.meta.url), 'utf-8')
+  const mounted = [...compose.matchAll(/^ {6}- \$\{VOLUMES_PATH:-[^}]+\}\S*:(\/\S+)$/gm)].map(match => match[1])
+  expect(mounted).toHaveLength(2)
 
   for (const domain of DOMAINS) {
     const content = await read(domain)
     expect([...content.matchAll(/^root_domain = "(.+)"$/gm)].map(match => match[1])).toEqual([`.s3.${domain}`, `.web.${domain}`])
+    expect([...content.matchAll(/^(?:metadata_dir|data_dir) = "(.+)"$/gm)].map(match => match[1])).toEqual(mounted)
     expect(content.replaceAll(domain, first)).toBe(reference)
   }
   expect(others.length).toBeGreaterThan(0)

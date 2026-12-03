@@ -1,5 +1,5 @@
-metadata_dir = "/tmp/meta"
-data_dir = "/tmp/data"
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
 db_engine = "sqlite"
 metadata_auto_snapshot_interval = "6h"
 
