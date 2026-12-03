@@ -8,8 +8,7 @@ compression_level = 2
 
 rpc_bind_addr = "[::]:3901"
 rpc_public_addr = "127.0.0.1:3901"
-# openssl rand -hex 32
-rpc_secret = "73ba20c296f3a1db4c08e5c37a25be54c8211ab1ba6c1feb922a8cf4e807e375"
+# rpc_secret comes from GARAGE_RPC_SECRET of ./.env, see ./.env.json
 
 [s3_api]
 s3_region = "garage"
@@ -26,6 +25,4 @@ api_bind_addr = "[::]:3904"
 
 [admin]
 api_bind_addr = "[::]:3903"
-# openssl rand -base64 32
-admin_token = "yETshAzcXyBPBYKW9dw5ypGJ39vqBOCHkqaKn7oVvxk="
-metrics_token = "7SNiHY2CbnrNNxoBvGwdA7A+kxEtzwu6GI+pnJRb2xk="
+# admin_token and metrics_token come from GARAGE_ADMIN_TOKEN and GARAGE_METRICS_TOKEN of ./.env, see ./.env.json

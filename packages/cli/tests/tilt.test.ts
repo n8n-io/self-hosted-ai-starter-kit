@@ -465,6 +465,6 @@ test('the repository catalogue and template defaults produce a valid plan for ev
   const full = tiltResources({ ...template, N8N_VARIANT: 'enterprise', AI_ENGINE: 'vllm', AI_GATEWAY: 'litellm', AI_MODELS: 'qwen3-5-0-8b' }, catalogue, secretDirs)
   expect([...new Set(full.projects.flatMap(project => project.secrets ?? []))].sort()).toEqual(secretDirs)
   expect(names({ ...full, projects: full.projects.filter(project => project.secrets !== undefined) })).toEqual([
-    'postgres', 'pgadmin', 'n8n', 'n8n-runner', 'n8n-worker', 'n8n-worker-runner', 'n8n-webhook', 'sandbox-certs', 'sandbox-api', 'sandbox-runner-1', 'searxng', 'litellm-db', 'litellm', 'vllm-qwen3-5-0-8b',
+    'postgres', 'pgadmin', 'garage', 'garage-webui', 'n8n', 'n8n-runner', 'n8n-worker', 'n8n-worker-runner', 'n8n-webhook', 'sandbox-certs', 'sandbox-api', 'sandbox-runner-1', 'searxng', 'litellm-db', 'litellm', 'vllm-qwen3-5-0-8b',
   ])
 })

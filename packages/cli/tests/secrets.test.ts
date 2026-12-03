@@ -694,6 +694,7 @@ test('the repository manifests match their templates, their compose files and th
     'compose/models/vllm',
     'compose/n8n',
     'compose/n8n/assistant',
+    'compose/storage/garage',
     'compose/storage/pgadmin',
     'compose/storage/postgres',
   ])
