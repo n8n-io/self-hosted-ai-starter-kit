@@ -88,8 +88,6 @@ rules:
       vllm-gpu-nvidia: "TODO: justify or fix"
   CL-0009:  # HIGH — Security profile disabled
     exclude_services:
-      vllm-cpu-arm64: "TODO: justify or fix"
-      vllm-cpu-x86-64: "TODO: justify or fix"
       vllm-gpu-amd: "TODO: justify or fix"
   CL-0010:  # HIGH — Host namespace sharing
     exclude_services:
@@ -163,5 +161,5 @@ rules:
       vllm-gpu-amd: "TODO: justify or fix"
   CL-0029:  # HIGH — Host-availability capability added
     exclude_services:
-      vllm-cpu-arm64: "TODO: justify or fix"
-      vllm-cpu-x86-64: "TODO: justify or fix"
+      vllm-cpu-arm64: "SYS_NICE lets vllm read and set the NUMA memory policy on cpu, the flag its cpu install guide names; see ../SPEC.md"
+      vllm-cpu-x86-64: "SYS_NICE lets vllm read and set the NUMA memory policy on cpu, the flag its cpu install guide names; see ../SPEC.md"

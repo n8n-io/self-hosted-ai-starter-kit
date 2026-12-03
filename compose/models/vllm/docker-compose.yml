@@ -39,7 +39,6 @@ x-vllm-cpu: &vllm-cpu
     - SYS_NICE
   security_opt:
     - no-new-privileges=true
-    - seccomp=unconfined
   shm_size: 4gb
 
 name: vllm
