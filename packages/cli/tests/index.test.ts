@@ -2,12 +2,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { run } from '../src'
 import { getLogLevel, setLogLevel } from '../src/utils/logger'
 
-const { verifyMock, configMock, modelsMock, secretsMock, n8nMock, tiltMock } = vi.hoisted(() => ({ verifyMock: vi.fn(), configMock: vi.fn(), modelsMock: vi.fn(), secretsMock: vi.fn(), n8nMock: vi.fn(), tiltMock: vi.fn() }))
+const { verifyMock, configMock, modelsMock, secretsMock, machineMock, n8nMock, tiltMock } = vi.hoisted(() => ({ verifyMock: vi.fn(), configMock: vi.fn(), modelsMock: vi.fn(), secretsMock: vi.fn(), machineMock: vi.fn(), n8nMock: vi.fn(), tiltMock: vi.fn() }))
 
 vi.mock('../src/commands/verify', () => ({ verify: verifyMock }))
 vi.mock('../src/commands/config', () => ({ config: configMock }))
 vi.mock('../src/commands/models', () => ({ models: modelsMock }))
 vi.mock('../src/commands/secrets', () => ({ secrets: secretsMock }))
+vi.mock('../src/commands/machine', () => ({ machine: machineMock, MACHINE_SUBCOMMANDS: ['info'] }))
 vi.mock('../src/commands/n8n', () => ({ n8n: n8nMock }))
 vi.mock('../src/commands/tilt', () => ({ tilt: tiltMock }))
 
@@ -22,6 +23,7 @@ beforeEach(() => {
   configMock.mockReset()
   modelsMock.mockReset()
   secretsMock.mockReset()
+  machineMock.mockReset()
   n8nMock.mockReset()
   tiltMock.mockReset()
   previousExitCode = process.exitCode
@@ -140,6 +142,24 @@ test('passes the sub-command and value to tilt', async () => {
 })
 
 test.each([
+  [['machine', 'info'], false],
+  [['machine', 'info', '--json'], true],
+  [['--json', 'machine', 'info', '-q'], true],
+])('%j passes the sub-command and --json to machine', async (argv, json) => {
+  await run(argv)
+
+  expect(machineMock).toHaveBeenCalledWith(['info'], { json })
+})
+
+test('machine needs its sub-command and takes nothing after it', async () => {
+  await run(['machine'])
+  expect(errorSpy).toHaveBeenCalledWith('Missing sub-command for machine. Expected one of: info\n')
+  await run(['machine', 'info', 'more'])
+  expect(errorSpy).toHaveBeenCalledWith('Unexpected argument "more" for machine\n')
+  expect(machineMock).not.toHaveBeenCalled()
+})
+
+test.each([
   [['models', 'read'], modelsMock, ['read'], false],
   [['models', 'read', 'vllm', '--json'], modelsMock, ['read', 'vllm'], true],
   [['models', 'select', 'a,b', '-q'], modelsMock, ['select', 'a,b'], false],
@@ -161,7 +181,7 @@ test.each([
 ])('%s %s rejects --json without running', async (...argv) => {
   await run(argv)
 
-  expect(errorSpy).toHaveBeenCalledWith('--json is only accepted by verify, models read and secrets read')
+  expect(errorSpy).toHaveBeenCalledWith('--json is only accepted by verify, models read, secrets read and machine info')
   expect(process.exitCode).toBe(1)
   expect(verifyMock).not.toHaveBeenCalled()
   expect(modelsMock).not.toHaveBeenCalled()

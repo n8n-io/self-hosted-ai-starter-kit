@@ -57,6 +57,7 @@ n8n-starter models read vllm --json
 n8n-starter models select qwen3-5-0-8b
 n8n-starter secrets read compose/n8n
 n8n-starter secrets set N8N_LICENSE_ACTIVATION_KEY
+n8n-starter machine info --json
 n8n-starter n8n export
 n8n-starter n8n import --credentials --yes
 n8n-starter tilt resources
@@ -80,6 +81,7 @@ What each command does in detail (what it writes, when it exits with code 1, wha
 | `models add [id] [ollama-tag]` | Add an ollama model for this machine only |
 | `secrets read [filter] [--json]` | Print the secrets |
 | `secrets set KEY [value]` | Set a secret |
+| `machine info [--json]` | Print the host, docker, the gpus and the usable runtimes |
 | `n8n export [--credentials]` | Export the workflows of the running n8n to export/ |
 | `n8n import [--credentials] [--yes]` | Import the workflows of export/ into the running n8n |
 | `tilt resources` | Print the Tilt resource plan as JSON (read by the Tiltfile) |
@@ -95,7 +97,7 @@ The commands work on the current working directory: run them from the repository
 | `-v`, `--version` | Show the version |
 | `-q`, `--quiet` | Only log errors |
 | `--log-level <lvl>` | `silent`, `error`, `warn`, `info` (default) or `debug`; prompts are never silenced |
-| `--json` | Print JSON (`verify`, `models read`, `secrets read`) |
+| `--json` | Print JSON (`verify`, `models read`, `secrets read`, `machine info`) |
 | `-y`, `--yes` | Skip the confirmation (`n8n import`) |
 | `--credentials` | Include the credentials, in plain text (`n8n export`, `n8n import`) |
 

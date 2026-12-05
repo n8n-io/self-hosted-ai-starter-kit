@@ -1,5 +1,5 @@
 import type { DockerOptions } from '../utils/docker'
-import type { Platform, PlatformOptions } from '../utils/platform'
+import type { Platform, PlatformOptions, RelevantCheck } from '../utils/platform'
 import type { RequirementCheck, RequirementOptions } from '../utils/requirements'
 import type { SecretCheck } from './secrets'
 import { access } from 'node:fs/promises'
@@ -7,7 +7,7 @@ import { dirname, join, relative } from 'node:path'
 import { listDockerNetworks } from '../utils/docker'
 import { runCommand } from '../utils/format'
 import { logger } from '../utils/logger'
-import { detectPlatform, formatPlatform, runtimeMismatch } from '../utils/platform'
+import { detectPlatform, formatPlatform, formatRuntimeCheck, relevantChecks, runtimeMismatch } from '../utils/platform'
 import { checkRequirements } from '../utils/requirements'
 import { checkSecrets, FAILED_SECRET_STATUSES, formatSecretCheck, readRootConfigIfValid, readSecretState } from './secrets'
 import { DOCKER_NETWORKS, findEnvTemplates } from './setup'
@@ -36,10 +36,15 @@ export interface VerifyResult {
   networks: DockerNetworkCheck[]
   /** Set when the docker CLI could not be queried at all. */
   dockerError?: string
-  /** The detected platform (see ../utils/platform.ts); absent when docker could not be queried */
+  /** The detected platform (see ../utils/platform/index.ts); absent when docker could not be queried */
   platform?: Platform
   /** Set when AI_RUNTIME of the root .env is not the runtime the platform suggests; a warning, never a failure */
   runtimeWarning?: string
+  /**
+   * The dependencies of the configured AI_RUNTIME, which fail verify when one is missing, and of a runtime whose
+   * hardware is present, where a missing one is a warning (see ../utils/platform/index.ts)
+   */
+  runtimeChecks: RelevantCheck[]
   ok: boolean
 }
 
@@ -96,13 +101,15 @@ export async function verifyEnvironment(rootDir: string, docker: VerifyProbeOpti
     dockerError = (error as Error).message
   }
 
-  // the platform is informational and an AI_RUNTIME that does not fit it a warning (see ../utils/platform.ts)
+  // the platform is informational and an AI_RUNTIME that does not fit it a warning (see ../utils/platform/index.ts)
   let platform: Platform | undefined
   let runtimeWarning: string | undefined
+  let runtimeChecks: RelevantCheck[] = []
   if (dockerError === undefined) {
     platform = await detectPlatform(docker)
     if (config !== undefined)
       runtimeWarning = runtimeMismatch(platform, config.AI_RUNTIME)
+    runtimeChecks = relevantChecks(platform, config?.AI_RUNTIME)
   }
 
   const ok = requirements.every(check => check.ok)
@@ -111,8 +118,9 @@ export async function verifyEnvironment(rootDir: string, docker: VerifyProbeOpti
     && envFiles.every(check => check.exists)
     && secrets.every(check => !FAILED_SECRET_STATUSES.includes(check.status))
     && networks.every(check => check.exists)
+    && runtimeChecks.every(check => check.ok || !check.required)
 
-  return { requirements, envFiles, secrets, secretsError, networks, dockerError, platform, runtimeWarning, ok }
+  return { requirements, envFiles, secrets, secretsError, networks, dockerError, platform, runtimeWarning, runtimeChecks, ok }
 }
 
 /** The lines of a verify run by level, plus the commands that fix the failures; the text and the --json output print the same report */
@@ -181,6 +189,15 @@ export function formatVerifyResult(rootDir: string, result: VerifyResult): Verif
 
   if (result.platform !== undefined)
     report.info.push(`Detected ${formatPlatform(result.platform)}`)
+  // a failed line names its own fix; only the configured runtime cannot do without its dependencies
+  for (const check of result.runtimeChecks) {
+    if (check.ok)
+      report.success.push(formatRuntimeCheck(check))
+    else if (check.required)
+      report.errors.push(formatRuntimeCheck(check))
+    else
+      report.warnings.push(formatRuntimeCheck(check))
+  }
   // the warning names its own fix (`pnpm run config AI_RUNTIME <runtime>`), so no hint follows it
   if (result.runtimeWarning !== undefined)
     report.warnings.push(result.runtimeWarning)

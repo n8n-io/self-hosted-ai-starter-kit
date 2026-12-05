@@ -12,14 +12,15 @@ import { nextSteps, READY, renderBanner } from '../src/utils/logo'
 vi.mock('@clack/prompts', () => ({
   intro: vi.fn(),
   outro: vi.fn(),
+  confirm: vi.fn(),
   log: { success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), message: vi.fn() },
 }))
 
 const ROOT_TEMPLATE = '# The hardware supported ai runtime\nAI_RUNTIME=cpu-arm64\nAI_ENGINE=ollama\nAI_MODELS=\nN8N_VARIANT=dev\nDOMAIN=n8n.localhost\n'
-const X86_LINE = 'x86_64|33566629888|12|Docker Desktop|io.containerd.runc.v2,runc,\n'
+const X86_LINE = JSON.stringify({ Architecture: 'x86_64', MemTotal: 33566629888, NCPU: 12, OperatingSystem: 'Docker Desktop', Runtimes: { 'io.containerd.runc.v2': {}, runc: {} } })
 const DAEMON_VERSION = '27.0.3\n'
 /** Fixed host values so the detection does not depend on the machine running the tests */
-const HOST = { arch: 'x64', os: 'linux' as const, totalmem: 64 * 1024 ** 3, exists: async () => false }
+const HOST = { arch: 'x64', os: 'linux' as const, totalmem: 64 * 1024 ** 3, exists: async () => false, exec: async () => Promise.reject(new Error('not installed')) }
 
 /** Both networks present, the daemon an x86 one unless `info` says otherwise */
 function fakeDocker({ networks = ['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'], info = X86_LINE } = {}): DockerRunner {
@@ -233,17 +234,94 @@ test('setup leaves an existing root .env alone and warns when its runtime does n
 
 test('setup keeps the template runtime when it already fits, and picks a gpu runtime from the nvidia docker runtime', async () => {
   await addTemplate('.', ROOT_TEMPLATE)
-  const arm = 'aarch64|17179869184|8|Docker Desktop|io.containerd.runc.v2,runc,\n'
+  const arm = JSON.stringify({ Architecture: 'aarch64', MemTotal: 17179869184, NCPU: 8, OperatingSystem: 'Docker Desktop', Runtimes: { 'io.containerd.runc.v2': {}, runc: {} } })
   await setup(rootDir, { run: fakeDocker({ info: arm }), ...HOST, arch: 'arm64' })
   expect(parseEnvContent(await readFile(join(rootDir, '.env'), 'utf-8')).AI_RUNTIME).toBe('cpu-arm64')
   expect(clack.log.success).not.toHaveBeenCalledWith(expect.stringContaining('AI_RUNTIME'))
   expect(clack.log.warn).not.toHaveBeenCalled()
 
   await rm(join(rootDir, '.env'))
-  const nvidia = 'x86_64|67353571328|16|Ubuntu|io.containerd.runc.v2,nvidia,runc,\n'
-  await setup(rootDir, { run: fakeDocker({ info: nvidia }), ...HOST })
+  const nvidia = JSON.stringify({ Architecture: 'x86_64', MemTotal: 67353571328, NCPU: 16, OperatingSystem: 'Ubuntu', Runtimes: { 'io.containerd.runc.v2': {}, nvidia: {}, runc: {} } })
+  await setup(rootDir, { run: fakeDocker({ info: nvidia }), ...HOST, exec: async (file: string) => file === 'nvidia-smi' ? 'NVIDIA GeForce RTX 4090, 24564, 570.133.07\n' : 'NVIDIA Container Toolkit CLI version 1.20.1\n' })
   expect(parseEnvContent(await readFile(join(rootDir, '.env'), 'utf-8')).AI_RUNTIME).toBe('gpu-nvidia')
   expect(clack.log.success).toHaveBeenCalledWith('AI_RUNTIME=gpu-nvidia (detected)')
+})
+
+/** A DGX Spark whose root .env still names the cpu runtime an earlier setup wrote */
+const SPARK_LINE = JSON.stringify({ Architecture: 'aarch64', MemTotal: 130660777984, NCPU: 20, OperatingSystem: 'Ubuntu 24.04.3 LTS', Runtimes: { runc: {} }, DiscoveredDevices: [{ Source: 'cdi', ID: 'nvidia.com/gpu=all' }] })
+const SPARK_HOST = { ...HOST, arch: 'arm64', exec: async (file: string) => file === 'nvidia-smi' ? 'NVIDIA GB10, [N/A], 580.178.04\n' : 'NVIDIA Container Toolkit CLI version 1.20.1\n' }
+
+test('setup asks on a terminal before it switches an existing root .env to the detected runtime', async () => {
+  await addTemplate('.', ROOT_TEMPLATE)
+  await writeFile(join(rootDir, '.env'), ROOT_TEMPLATE)
+  const confirm = vi.mocked(clack.confirm)
+
+  // a no keeps the value and leaves the usual warning
+  confirm.mockResolvedValueOnce(false)
+  await setup(rootDir, { run: fakeDocker({ info: SPARK_LINE }), ...SPARK_HOST }, { interactive: true })
+  expect(confirm).toHaveBeenCalledWith({ message: 'AI_RUNTIME is cpu-arm64, this machine fits gpu-nvidia. Switch to gpu-nvidia?' })
+  expect(await readFile(join(rootDir, '.env'), 'utf-8')).toBe(ROOT_TEMPLATE)
+  expect(clack.log.warn).toHaveBeenCalledWith(expect.stringContaining('run `pnpm run config AI_RUNTIME gpu-nvidia`'))
+
+  // so does a cancel
+  confirm.mockResolvedValueOnce(Symbol('cancel') as never)
+  await setup(rootDir, { run: fakeDocker({ info: SPARK_LINE }), ...SPARK_HOST }, { interactive: true })
+  expect(await readFile(join(rootDir, '.env'), 'utf-8')).toBe(ROOT_TEMPLATE)
+
+  // a yes writes the runtime and nothing else
+  vi.clearAllMocks()
+  confirm.mockResolvedValueOnce(true)
+  await setup(rootDir, { run: fakeDocker({ info: SPARK_LINE }), ...SPARK_HOST }, { interactive: true })
+  expect(await readFile(join(rootDir, '.env'), 'utf-8')).toBe(ROOT_TEMPLATE.replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=gpu-nvidia'))
+  expect(clack.log.success).toHaveBeenCalledWith('AI_RUNTIME=gpu-nvidia (detected)')
+  expect(clack.log.warn).not.toHaveBeenCalledWith(expect.stringContaining('does not match the detected platform'))
+
+  // nothing left to ask
+  vi.clearAllMocks()
+  await setup(rootDir, { run: fakeDocker({ info: SPARK_LINE }), ...SPARK_HOST }, { interactive: true })
+  expect(confirm).not.toHaveBeenCalled()
+})
+
+test('setup does not ask without a terminal, and never offers a runtime that lacks a dependency', async () => {
+  await addTemplate('.', ROOT_TEMPLATE)
+  await writeFile(join(rootDir, '.env'), ROOT_TEMPLATE)
+
+  await setup(rootDir, { run: fakeDocker({ info: SPARK_LINE }), ...SPARK_HOST })
+  expect(clack.confirm).not.toHaveBeenCalled()
+  expect(await readFile(join(rootDir, '.env'), 'utf-8')).toBe(ROOT_TEMPLATE)
+  expect(clack.log.warn).toHaveBeenCalledWith(expect.stringContaining('run `pnpm run config AI_RUNTIME gpu-nvidia`'))
+
+  // the driver is loaded but the toolkit is missing: cpu-arm64 stays the fitting runtime, and the gap is named
+  vi.clearAllMocks()
+  const driverOnly = { ...SPARK_HOST, exists: async (path: string) => path === '/dev/nvidiactl', exec: async () => Promise.reject(new Error('not installed')) }
+  await setup(rootDir, { run: fakeDocker({ info: SPARK_LINE }), ...driverOnly }, { interactive: true })
+  expect(clack.confirm).not.toHaveBeenCalled()
+  expect(vi.mocked(clack.log.warn).mock.calls.map(call => call[0])).toEqual([expect.stringContaining('Missing nvidia container toolkit for gpu-nvidia')])
+})
+
+test('setup favours neither gpu runtime on a machine with an NVIDIA and an AMD gpu', async () => {
+  await addTemplate('.', ROOT_TEMPLATE)
+  const nvidia = JSON.stringify({ Architecture: 'x86_64', MemTotal: 67353571328, NCPU: 16, OperatingSystem: 'Ubuntu', Runtimes: { nvidia: {}, runc: {} } })
+  const both = { ...HOST, exists: async (path: string) => path === '/dev/kfd' || path === '/dev/dri', exec: async (file: string) => file === 'nvidia-smi' ? 'NVIDIA GeForce RTX 4090, 24564, 570.133.07\n' : 'NVIDIA Container Toolkit CLI version 1.20.1\n' }
+
+  // a root .env that already names one of the two is left alone, without a question or a warning
+  await writeFile(join(rootDir, '.env'), ROOT_TEMPLATE.replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=gpu-amd'))
+  await setup(rootDir, { run: fakeDocker({ info: nvidia }), ...both }, { interactive: true })
+  expect(clack.confirm).not.toHaveBeenCalled()
+  expect(clack.log.warn).not.toHaveBeenCalled()
+  expect(parseEnvContent(await readFile(join(rootDir, '.env'), 'utf-8')).AI_RUNTIME).toBe('gpu-amd')
+
+  // a cpu runtime is pointed at both, and setup does not offer one of them
+  await writeFile(join(rootDir, '.env'), ROOT_TEMPLATE.replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=cpu-x86-64'))
+  await setup(rootDir, { run: fakeDocker({ info: nvidia }), ...both }, { interactive: true })
+  expect(clack.confirm).not.toHaveBeenCalled()
+  expect(clack.log.warn).toHaveBeenCalledWith(expect.stringContaining('run `pnpm run config AI_RUNTIME` and pick gpu-nvidia or gpu-amd'))
+
+  // a new .env needs one value: the other one is named beside it
+  await rm(join(rootDir, '.env'))
+  await setup(rootDir, { run: fakeDocker({ info: nvidia }), ...both })
+  expect(clack.log.success).toHaveBeenCalledWith('AI_RUNTIME=gpu-nvidia (detected)')
+  expect(clack.log.info).toHaveBeenCalledWith('gpu-amd fits this machine as well, pick with `pnpm run config AI_RUNTIME`')
 })
 
 test('setup stops before writing anything when docker is down or too old', async () => {

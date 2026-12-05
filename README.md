@@ -30,8 +30,8 @@ Grouped like the [compose/](./compose/) directory. Services marked *on demand* a
 - [Docker](https://docs.docker.com/get-docker/) Engine 25.0 or newer with Docker Compose 2.24 or newer (Docker Desktop keeps both current).
 - [Tilt](https://docs.tilt.dev/install.html) 0.37.7 or newer.
 - [Node.js](https://nodejs.org/) 24 or newer and [pnpm](https://pnpm.io/) 10 (`corepack enable` picks the pinned version).
-- For a GPU: the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), or ROCm on Linux for AMD.
-- Memory for the models you select: `pnpm run models select` shows the estimate of every model next to the memory of your Docker VM.
+- For a GPU: the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) (its `nvidia` docker runtime or its CDI spec, which DGX OS ships), or ROCm on Linux for AMD.
+- Memory for the models you select: `pnpm run models select` shows the estimate of every model next to the memory of your Docker VM, or of your NVIDIA GPU (its VRAM, or the unified memory of a machine such as the DGX Spark).
 
 `pnpm run verify` checks the versions. Why these minimums: [SPEC.md](./SPEC.md#quickstart).
 
@@ -182,7 +182,8 @@ How it fits together, with the reasoning in [SPEC.md](./SPEC.md):
 | --- | --- |
 | `pnpm run setup` | create the missing `.env` files, secrets and docker networks; safe to re-run |
 | `pnpm run dev` | start the stack with Tilt, Ctrl+C stops it |
-| `pnpm run verify` | check the tools, `.env` files, secrets and networks, changing nothing |
+| `pnpm run verify` | check the tools, `.env` files, secrets, networks and what `AI_RUNTIME` depends on, changing nothing |
+| `pnpm run machine info` | print what this machine is (host, Docker, GPUs) and which `AI_RUNTIME` it can run; `--json` for a script, safe to paste into an issue |
 | `pnpm run config [KEY] [value]` | change a setting of the root `.env` |
 | `pnpm run models read`, `models select`, `models add <id> <ollama-tag>` | list the model catalogue, choose the models that start, add an ollama model for this machine only |
 | `pnpm run secrets read`, `secrets set <KEY>` | print the secrets, set one |

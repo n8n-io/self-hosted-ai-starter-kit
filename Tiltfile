@@ -28,7 +28,7 @@ def print_env(cfg):
   print("🌐 DOMAIN:", cfg['DOMAIN'])
 
 def verify():
-  # The gate: `verify --json` reports the tool versions, the .env files, the secrets and the docker networks (see ./SPEC.md). local()
+  # The gate: `verify --json` reports the tool versions, the .env files, the secrets, the docker networks and what AI_RUNTIME depends on (see ./SPEC.md). local()
   # cannot read an exit code and raises on exit 1, so `|| true` keeps it quiet and `ok` of the report decides:
   # its warnings become Tilt alerts, its errors (❌) and hints (💡) one fail() instead of a traceback.
   if not os.path.exists(CLI):

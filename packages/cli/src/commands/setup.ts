@@ -4,6 +4,7 @@ import type { SecretWriteResult } from './secrets'
 import { constants } from 'node:fs'
 import { access, copyFile, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
+import { confirm } from '@clack/prompts'
 import { aiRuntimeSchema } from '../schemas/config'
 import { ensureDockerNetworks } from '../utils/docker'
 import { parseEnvContent, updateEnvContent } from '../utils/env'
@@ -11,8 +12,9 @@ import { findFiles } from '../utils/files'
 import { runCommand } from '../utils/format'
 import { logger } from '../utils/logger'
 import { renderBanner } from '../utils/logo'
-import { detectPlatform, dockerDownWarning, formatPlatform, runtimeMismatch } from '../utils/platform'
+import { detectPlatform, dockerDownWarning, formatPlatform, recommendedRuntimes, runtimeCheckWarnings, runtimeMismatch } from '../utils/platform'
 import { checkDockerVersion } from '../utils/requirements'
+import { warnStaleModels } from './config'
 import { checkSecrets, fillSecrets, formatSecretCheck, readRootConfigIfValid, readSecretState, SECRETS_FILENAME } from './secrets'
 
 const TEMPLATE_FILENAME = '.env.template'
@@ -57,30 +59,63 @@ export async function generateEnvFiles(rootDir: string): Promise<EnvFileResult[]
   return results
 }
 
+export interface SetupOptions {
+  /** Whether setup may ask: on a terminal only (tests and pipes get the warning instead of the question) */
+  interactive?: boolean
+}
+
 /**
- * AI_RUNTIME of the root .env against the detected platform (see ../utils/platform.ts): a root .env created in
- * this run gets the detected runtime instead of the template default, the one value setup sets in a file it
- * created itself; an existing root .env is never touched, a mismatch there is a warning. Returns the written
- * runtime, if any.
+ * AI_RUNTIME of the root .env against the detected platform (see ../utils/platform/index.ts): a root .env created
+ * in this run gets the detected runtime instead of the template default, the one value setup sets in a file it
+ * created itself. An existing root .env is never changed without a yes: on a terminal setup asks whether to
+ * switch to the detected runtime, which is always one this machine has every dependency of; without a terminal
+ * and after a no a mismatch is a warning. What the runtimes of this machine lack is warned about either way.
+ * Returns the written runtime, if any.
  */
-export async function applyDetectedRuntime(root: EnvFileResult, platform: Platform): Promise<string | undefined> {
-  if (platform.runtime === undefined)
-    return undefined
+export async function applyDetectedRuntime(root: EnvFileResult, platform: Platform, { interactive = false }: SetupOptions = {}): Promise<string | undefined> {
   const content = await readFile(root.envPath, 'utf-8')
-  const current = parseEnvContent(content).AI_RUNTIME
-  if (current === undefined)
-    return undefined
-  if (root.status === 'created') {
-    if (current === platform.runtime)
-      return undefined
-    await writeFile(root.envPath, updateEnvContent(content, { AI_RUNTIME: platform.runtime }))
-    logger.success(`AI_RUNTIME=${platform.runtime} (detected)`)
-    return platform.runtime
-  }
+  const values = parseEnvContent(content)
+  const current = values.AI_RUNTIME
   const parsed = aiRuntimeSchema.safeParse(current)
+  if (platform.runtime === undefined || current === undefined) {
+    for (const warning of runtimeCheckWarnings(platform, parsed.data))
+      logger.warn(warning)
+    return undefined
+  }
+  const detected = platform.runtime
+  const recommended = recommendedRuntimes(platform)
+  if (root.status === 'created') {
+    for (const warning of runtimeCheckWarnings(platform, detected))
+      logger.warn(warning)
+    if (current === detected)
+      return undefined
+    await writeFile(root.envPath, updateEnvContent(content, { AI_RUNTIME: detected }))
+    logger.success(`AI_RUNTIME=${detected} (detected)`)
+    // a new .env needs one value: with several usable gpus the others are named, none is the better one
+    const others = recommended.filter(runtime => runtime !== detected)
+    if (others.length > 0)
+      logger.info(`${others.join(' and ')} fit${others.length === 1 ? 's' : ''} this machine as well, pick with ${runCommand('config AI_RUNTIME')}`)
+    return detected
+  }
+
+  // nothing to switch to while the value is one of the gpu runtimes of this machine, and nothing to offer when
+  // several fit: the warning below names them all
+  if (interactive && current !== detected && !(parsed.success && recommended.includes(parsed.data)) && recommended.length <= 1) {
+    const answer = await confirm({ message: `AI_RUNTIME is ${current}, this machine fits ${detected}. Switch to ${detected}?` })
+    if (answer === true) {
+      await writeFile(root.envPath, updateEnvContent(content, { AI_RUNTIME: detected }))
+      logger.success(`AI_RUNTIME=${detected} (detected)`)
+      for (const warning of runtimeCheckWarnings(platform, detected))
+        logger.warn(warning)
+      await warnStaleModels(dirname(root.envPath), 'AI_RUNTIME', { ...values, AI_RUNTIME: detected })
+      return detected
+    }
+  }
   const mismatch = parsed.success ? runtimeMismatch(platform, parsed.data) : undefined
   if (mismatch !== undefined)
     logger.warn(mismatch)
+  for (const warning of runtimeCheckWarnings(platform, parsed.data))
+    logger.warn(warning)
   return undefined
 }
 
@@ -94,7 +129,7 @@ async function hasRootTemplate(rootDir: string): Promise<boolean> {
   }
 }
 
-export async function setup(rootDir = process.cwd(), docker: PlatformOptions = {}) {
+export async function setup(rootDir = process.cwd(), docker: PlatformOptions = {}, { interactive = process.stdin.isTTY === true }: SetupOptions = {}) {
   logger.intro('n8n-starter setup')
 
   // every step below needs the daemon (the runtime detection, the networks): stop before writing anything
@@ -139,7 +174,7 @@ export async function setup(rootDir = process.cwd(), docker: PlatformOptions = {
   // before the secrets, whose `required` conditions read the root .env
   const root = results.find(result => result.envPath === join(rootDir, ENV_FILENAME))
   if (root !== undefined && platform !== undefined)
-    await applyDetectedRuntime(root, platform)
+    await applyDetectedRuntime(root, platform, { interactive })
 
   // the secrets of the .env files just created or still unfilled and of the .env.secrets beside them, see
   // ../../../../SPEC.md; a human secret the current root .env requires (the enterprise license) is pointed at,

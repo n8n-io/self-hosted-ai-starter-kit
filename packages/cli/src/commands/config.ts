@@ -1,7 +1,7 @@
 import type { AssistantCatalogue } from '../schemas/assistant'
 import type { ModelEntry, ModelsCatalogue } from '../schemas/models'
 import type { AssistantModel } from '../utils/assistant'
-import type { Platform, PlatformOptions } from '../utils/platform'
+import type { Platform, PlatformOptions, RuntimeStatus } from '../utils/platform'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, posix, relative, sep } from 'node:path'
 import { styleText } from 'node:util'
@@ -13,7 +13,7 @@ import { parseEnvContent, updateEnvContent } from '../utils/env'
 import { runCommand } from '../utils/format'
 import { logger } from '../utils/logger'
 import { currentEngineRuntime, currentGateway, logGatewayEndpoint, logModelEndpoints, parseModelList, readModelsCatalogue, unsupportedModels } from '../utils/models'
-import { detectPlatform, dockerDownWarning, formatPlatform, runtimeMismatch } from '../utils/platform'
+import { detectPlatform, dockerDownWarning, formatPlatform, recommendedRuntimes, runtimeCheckWarnings, runtimeMismatch } from '../utils/platform'
 import { models } from './models'
 import { checkSecrets, formatSecretCheck, isSecretUnfilled, readSecretState, secretValue } from './secrets'
 
@@ -79,15 +79,56 @@ async function promptKey(current: Current): Promise<ConfigKey | undefined> {
 }
 
 /**
- * The option equal to `detected` (the runtime of the platform) carries a green `(detected)` in its label, so it
- * stays visible on every row (clack shows a `hint` on the focused row only; an inactive label is dimmed, which
- * keeps the green); the current value stays preselected
+ * An engine or runtime change can leave AI_MODELS ids behind that the new combination does not serve, and an
+ * Assistant model with them: they are kept and reported; a missing or invalid catalogue only costs this check.
+ * `setup` reports the same after it switched AI_RUNTIME (see ./setup.ts).
  */
-async function promptChoice(key: keyof typeof CHOICES, current: Current, detected?: string): Promise<string | undefined> {
+export async function warnStaleModels(rootDir: string, key: 'AI_ENGINE' | 'AI_RUNTIME', updated: Record<string, string>): Promise<void> {
+  const { engine, runtime } = currentEngineRuntime(updated)
+  const models = parseModelList(updated.AI_MODELS ?? '')
+  let catalogue: ModelsCatalogue | undefined
+  try {
+    catalogue = await readModelsCatalogue(rootDir)
+  } catch (error) {
+    logger.warn((error as Error).message)
+  }
+  if (catalogue === undefined)
+    return
+  if (key === 'AI_ENGINE')
+    logModelEndpoints(catalogue, engine, models)
+  const stale = unsupportedModels(catalogue, engine, runtime, models)
+  if (stale.length > 0)
+    logger.warn(`AI_MODELS=${updated.AI_MODELS}: ${stale.join(', ')} not served by ${engine} on ${runtime}, run ${runCommand('models select')}`)
+  // the Assistant keeps the endpoint of the engine it was activated with
+  const staleAssistant = await assistantStaleWarning(rootDir, updated, catalogue)
+  if (staleAssistant !== undefined)
+    logger.warn(staleAssistant)
+}
+
+/**
+ * The label of a runtime in the AI_RUNTIME prompt, from what the platform says about it (the `runtimes` of
+ * `machine info`): every runtime this machine can run carries a green `(detected)`, every gpu runtime among
+ * them `(detected, recommended)` since a gpu beats the cpu runtime of the same machine, and one this machine
+ * cannot run its reason in yellow, `gpu-amd (no /dev/kfd)`. The mark lives in the label so it stays visible
+ * on every row (clack shows a `hint` on the focused row only; an inactive label is dimmed, which keeps the
+ * colour). A row is never disabled: emulation and a runtime whose dependency is about to be installed are
+ * legitimate choices, written with a warning.
+ */
+export function runtimeLabel(runtime: string, platform?: Pick<Platform, 'runtime' | 'runtimes'>): string {
+  const status: RuntimeStatus | undefined = platform?.runtimes.find(status => status.runtime === runtime)
+  if (platform === undefined || status === undefined)
+    return runtime
+  if (!status.available)
+    return `${runtime} ${styleText('yellow', `(${status.detail})`)}`
+  return `${runtime} ${styleText('green', recommendedRuntimes(platform).includes(status.runtime) ? '(detected, recommended)' : '(detected)')}`
+}
+
+/** The select of an enum key; AI_RUNTIME passes the platform, which labels every row (see runtimeLabel); the current value stays preselected */
+async function promptChoice(key: keyof typeof CHOICES, current: Current, platform?: Platform): Promise<string | undefined> {
   const { message, options, schema } = CHOICES[key]
   const value = await select<string>({
     message,
-    options: options.map(value => ({ value, label: value === detected ? `${value} ${styleText('green', '(detected)')}` : value || NONE })),
+    options: options.map(value => ({ value, label: key === 'AI_RUNTIME' ? runtimeLabel(value, platform) : value || NONE })),
     initialValue: schema.safeParse(current[key]).data,
   })
   return isCancel(value) ? undefined : value
@@ -309,7 +350,7 @@ async function configAssistant(rootDir: string, envPath: string, content: string
 /**
  * Edits one key of the root .env: `config` asks which, `config KEY` prompts that key only and
  * `config KEY value` writes without a prompt. Only the requested key is written; comments,
- * blank lines and other keys are preserved. AI_RUNTIME detects the platform (see ../utils/platform.ts)
+ * blank lines and other keys are preserved. AI_RUNTIME detects the platform (see ../utils/platform/index.ts)
  * to mark the fitting option and to warn about a value that differs from it. AI_MODELS runs
  * `models select [value]` (see ./models.ts): its multi-select, or its validation of the given ids.
  * N8N_ASSISTANT takes a model as third argument and also writes it into compose/n8n/.env.
@@ -376,7 +417,7 @@ export async function config(rootDir = process.cwd(), [requestedKey, value, mode
     }
     resolved = value
   } else {
-    resolved = await promptChoice(key, current, platform?.runtime)
+    resolved = await promptChoice(key, current, platform)
   }
   if (resolved === undefined) {
     logger.cancel(CANCELLED)
@@ -389,34 +430,17 @@ export async function config(rootDir = process.cwd(), [requestedKey, value, mode
   const updated = { ...current, [key]: resolved }
 
   if (platform !== undefined) {
-    const mismatch = runtimeMismatch(platform, aiRuntimeSchema.parse(resolved))
+    const runtime = aiRuntimeSchema.parse(resolved)
+    const mismatch = runtimeMismatch(platform, runtime)
     if (mismatch !== undefined)
       logger.warn(mismatch)
+    // what the chosen runtime depends on and this machine lacks, and what keeps a present gpu from being usable
+    for (const warning of runtimeCheckWarnings(platform, runtime))
+      logger.warn(warning)
   }
 
-  // an engine or runtime change can leave AI_MODELS ids behind that the new combination does not serve:
-  // they are kept and reported; a missing or invalid catalogue only costs this check
-  if (key === 'AI_ENGINE' || key === 'AI_RUNTIME') {
-    const { engine, runtime } = currentEngineRuntime(updated)
-    const models = parseModelList(updated.AI_MODELS ?? '')
-    let catalogue: ModelsCatalogue | undefined
-    try {
-      catalogue = await readModelsCatalogue(rootDir)
-    } catch (error) {
-      logger.warn((error as Error).message)
-    }
-    if (catalogue) {
-      if (key === 'AI_ENGINE')
-        logModelEndpoints(catalogue, engine, models)
-      const stale = unsupportedModels(catalogue, engine, runtime, models)
-      if (stale.length > 0)
-        logger.warn(`AI_MODELS=${updated.AI_MODELS}: ${stale.join(', ')} not served by ${engine} on ${runtime}, run ${runCommand('models select')}`)
-      // the Assistant keeps the endpoint of the engine it was activated with
-      const staleAssistant = await assistantStaleWarning(rootDir, updated, catalogue)
-      if (staleAssistant !== undefined)
-        logger.warn(staleAssistant)
-    }
-  }
+  if (key === 'AI_ENGINE' || key === 'AI_RUNTIME')
+    await warnStaleModels(rootDir, key, updated)
 
   if (key === 'AI_GATEWAY') {
     const gateway = currentGateway(updated)

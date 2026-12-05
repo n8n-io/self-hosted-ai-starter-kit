@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { AI_RUNTIMES } from '../src/schemas/config'
 import { MODEL_ID_MAX_LENGTH, MODEL_ID_PATTERN, modelsCatalogueSchema } from '../src/schemas/models'
-import { addLocalModel, currentEngineRuntime, engineEntries, formatMemory, formatModelList, listModels, localModelsCatalogueFile, modelEntries, modelOptions, modelsCatalogueFile, parseModelList, readModelsCatalogue, unsupportedModels, vllmContainerName, vllmEndpoint } from '../src/utils/models'
+import { addLocalModel, currentEngineRuntime, engineEntries, formatMemory, formatModelList, listModels, localModelsCatalogueFile, memoryWarnings, modelEntries, modelOptions, modelsCatalogueFile, parseModelList, readModelsCatalogue, unsupportedModels, vllmContainerName, vllmEndpoint } from '../src/utils/models'
 
 // a served by both engines, b-1 by ollama on gpu-nvidia only
 const CATALOGUE = {
@@ -133,7 +133,7 @@ test('modelOptions points out an estimate above the docker memory on the cpu run
   expect(small).toEqual({ value: 'a', label: 'a', hint: 'A 1B, a:1b, ~2 GB RAM', disabled: false })
   expect(big!.disabled).toBe(true)
   expect(stripVTControlCharacters(big!.hint ?? '')).toBe('B 70B, b:70b, ~40 GB RAM, over the 16 GB of docker memory, needs a big card, not on cpu-x86-64')
-  // the VRAM of a gpu is unknown, so no comparison there; an entry without an estimate is never pointed out
+  // the docker memory says nothing on a gpu runtime; an entry without an estimate is never pointed out
   expect(modelOptions(catalogue, 'ollama', 'gpu-nvidia', { memory: 16 })[1]!.hint).toBe('B 70B, b:70b, ~40 GB VRAM, needs a big card')
   expect(modelOptions(catalogue, 'vllm', 'cpu-arm64', { memory: 1 })[0]!.hint).toBe('A 1B, Org/A-1B')
   // equal is within the memory
@@ -145,6 +145,51 @@ test('formatMemory marks the estimate and names RAM or VRAM after the runtime', 
   expect(formatMemory(6, 'cpu-x86-64')).toBe('~6 GB RAM')
   expect(formatMemory(16, 'gpu-nvidia')).toBe('~16 GB VRAM')
   expect(formatMemory(16, 'gpu-amd')).toBe('~16 GB VRAM')
+  // a gpu that shares the system memory has no VRAM to speak of
+  expect(formatMemory(16, 'gpu-nvidia', 'unified')).toBe('~16 GB unified memory')
+  expect(formatMemory(16, 'gpu-nvidia', 'dedicated')).toBe('~16 GB VRAM')
+  expect(formatMemory(16, 'cpu-arm64', 'unified')).toBe('~16 GB RAM')
+})
+
+test('modelOptions compares with the memory of the gpu on a gpu runtime: the VRAM of a card or unified memory', async () => {
+  const catalogue = await readModelsCatalogue(rootDir)
+
+  const card = modelOptions(catalogue, 'ollama', 'gpu-nvidia', { memory: 24, kind: 'dedicated' })
+  expect(card[0]!.hint).toBe('A 1B, a:1b, ~2 GB VRAM')
+  expect(card[1]!.disabled).toBe(false)
+  expect(stripVTControlCharacters(card[1]!.hint ?? '')).toBe('B 70B, b:70b, ~40 GB VRAM, over the 24 GB VRAM, needs a big card')
+
+  const spark = modelOptions(catalogue, 'ollama', 'gpu-nvidia', { memory: 122, kind: 'unified' })
+  expect(spark.map(option => option.hint)).toEqual(['A 1B, a:1b, ~2 GB unified memory', 'B 70B, b:70b, ~40 GB unified memory, needs a big card'])
+  expect(stripVTControlCharacters(modelOptions(catalogue, 'ollama', 'gpu-nvidia', { memory: 32, kind: 'unified' })[1]!.hint ?? '')).toContain('over the 32 GB of unified memory')
+  // the memory of a gpu says nothing on a cpu runtime
+  expect(modelOptions(catalogue, 'ollama', 'cpu-arm64', { memory: 1, kind: 'dedicated' })[0]!.hint).toBe('A 1B, a:1b, ~2 GB RAM')
+})
+
+test('memoryWarnings sums a vllm selection and points out the share vllm reserves on unified memory', () => {
+  const catalogue = { models: [
+    { id: 'small', label: 'Small', ollama: { model: 'small:1b', memory: 6 }, vllm: { model: 'Org/Small', args: '', memory: 10 } },
+    { id: 'big', label: 'Big', ollama: { model: 'big:70b', memory: 40 }, vllm: { model: 'Org/Big', args: '', memory: 60 } },
+  ] }
+
+  // one container per model, all loaded at once
+  expect(memoryWarnings(catalogue, 'vllm', 'gpu-nvidia', ['small', 'big'], { memory: 48, kind: 'dedicated' }))
+    .toEqual(['small, big need about 70 GB together, over the 48 GB VRAM: vllm runs one container per model, all loaded at once'])
+  expect(memoryWarnings(catalogue, 'vllm', 'cpu-arm64', ['small', 'big'], { memory: 64, kind: 'docker' }))
+    .toEqual(['small, big need about 70 GB together, over the 64 GB of docker memory: vllm runs one container per model, all loaded at once'])
+  // a single model over the budget is already pointed out on its row
+  expect(memoryWarnings(catalogue, 'vllm', 'gpu-nvidia', ['big'], { memory: 48, kind: 'dedicated' })).toEqual([])
+  expect(memoryWarnings(catalogue, 'vllm', 'gpu-nvidia', ['small', 'big'], { memory: 80, kind: 'dedicated' })).toEqual([])
+
+  const unified = memoryWarnings(catalogue, 'vllm', 'gpu-nvidia', ['small'], { memory: 122, kind: 'unified' })
+  expect(unified).toEqual([expect.stringContaining('VLLM_EXTRA_ARGS=\'--gpu-memory-utilization=<share>\' in compose/models/vllm/.env')])
+  expect(memoryWarnings(catalogue, 'vllm', 'gpu-nvidia', ['small', 'big'], { memory: 64, kind: 'unified' })).toHaveLength(2)
+
+  // ollama loads a model on demand, an empty selection needs nothing, and without a budget there is nothing to compare
+  expect(memoryWarnings(catalogue, 'ollama', 'gpu-nvidia', ['small', 'big'], { memory: 8, kind: 'unified' })).toEqual([])
+  expect(memoryWarnings(catalogue, 'vllm', 'gpu-nvidia', [], { memory: 8, kind: 'unified' })).toEqual([])
+  expect(memoryWarnings(catalogue, 'vllm', 'gpu-nvidia', ['small', 'big'])).toEqual([])
+  expect(memoryWarnings(catalogue, 'vllm', 'gpu-nvidia', ['small', 'big'], { memory: 8, kind: 'docker' })).toEqual([])
 })
 
 test('AI_MODELS round-trips as a comma separated list', () => {

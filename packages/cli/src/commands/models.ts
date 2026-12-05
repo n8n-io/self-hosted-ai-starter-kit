@@ -1,5 +1,5 @@
 import type { ModelsCatalogue } from '../schemas/models'
-import type { PlatformOptions } from '../utils/platform'
+import type { MemoryBudget, PlatformOptions } from '../utils/platform'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { isCancel, multiselect, text } from '@clack/prompts'
@@ -9,8 +9,8 @@ import { assistantStaleWarning } from '../utils/assistant'
 import { parseEnvContent, updateEnvContent } from '../utils/env'
 import { logger } from '../utils/logger'
 import { keyValue, runCommand } from '../utils/format'
-import { addLocalModel, currentEngineRuntime, currentGateway, formatModelList, listModels, logGatewayEndpoint, logModelEndpoints, modelOptions, modelsCatalogueFile, parseModelList, readModelsCatalogue, unsupportedModels } from '../utils/models'
-import { detectPlatform, dockerDownWarning, formatPlatform } from '../utils/platform'
+import { addLocalModel, currentEngineRuntime, currentGateway, formatModelList, listModels, logGatewayEndpoint, logModelEndpoints, memoryWarnings, modelOptions, modelsCatalogueFile, parseModelList, readModelsCatalogue, unsupportedModels } from '../utils/models'
+import { detectPlatform, dockerDownWarning, formatPlatform, memoryBudget, runtimeCheckWarnings } from '../utils/platform'
 
 const ENV_FILENAME = '.env'
 
@@ -24,19 +24,23 @@ type Current = Record<string, string>
 /**
  * The catalogue entries of the engine that run on the runtime: ollama pulls the selected ones into
  * one server, vllm runs one container per selected model (see ../../../../SPEC.md). The docker memory
- * of the platform is shown first so the estimates of the entries can be weighed against it.
+ * of the platform is shown first so the estimates of the entries can be weighed against it; on a gpu runtime
+ * they are weighed against the memory of the gpu when the driver told it. Returns the selection and that budget.
  */
-async function promptModels(catalogue: ModelsCatalogue, current: Current, docker: PlatformOptions): Promise<string | undefined> {
+async function promptModels(catalogue: ModelsCatalogue, current: Current, docker: PlatformOptions): Promise<{ value: string, budget: MemoryBudget } | undefined> {
   const { engine, runtime } = currentEngineRuntime(current)
   const platform = await detectPlatform(docker)
   logger.info(`Detected ${formatPlatform(platform)}`)
   const down = dockerDownWarning(platform)
   if (down !== undefined)
     logger.warn(down)
-  const options = modelOptions(catalogue, engine, runtime, { memory: platform.memory })
+  for (const warning of runtimeCheckWarnings(platform, runtime))
+    logger.warn(warning)
+  const budget = memoryBudget(platform, runtime)
+  const options = modelOptions(catalogue, engine, runtime, budget)
   if (options.every(option => option.disabled)) {
     logger.info(`No model of ${engine} runs on ${runtime}, AI_MODELS stays empty`)
-    return ''
+    return { value: '', budget }
   }
   const selected = await multiselect<string>({
     message: engine === 'ollama'
@@ -46,7 +50,7 @@ async function promptModels(catalogue: ModelsCatalogue, current: Current, docker
     initialValues: parseModelList(current.AI_MODELS ?? '').filter(entry => options.some(option => option.value === entry && !option.disabled)),
     required: false,
   })
-  return isCancel(selected) ? undefined : formatModelList(selected)
+  return isCancel(selected) ? undefined : { value: formatModelList(selected), budget }
 }
 
 /** Validates an AI_MODELS value given on the command line; returns the error message when it is rejected */
@@ -108,6 +112,8 @@ async function select(rootDir: string, value: string | undefined, docker: Platfo
   const catalogue = await readModelsCatalogue(rootDir)
 
   let resolved: string | undefined
+  // only the prompt detects the platform, so only its selection is weighed against the memory of the runtime
+  let budget: MemoryBudget | undefined
   if (value !== undefined) {
     const problem = validateModels(catalogue, current, value)
     if (problem !== undefined) {
@@ -117,7 +123,9 @@ async function select(rootDir: string, value: string | undefined, docker: Platfo
     }
     resolved = value
   } else {
-    resolved = await promptModels(catalogue, current, docker)
+    const prompted = await promptModels(catalogue, current, docker)
+    resolved = prompted?.value
+    budget = prompted?.budget
   }
   if (resolved === undefined) {
     logger.cancel(CANCELLED)
@@ -126,7 +134,12 @@ async function select(rootDir: string, value: string | undefined, docker: Platfo
 
   await writeFile(envPath, updateEnvContent(content, { AI_MODELS: resolved }))
   logger.success(`AI_MODELS=${resolved}`)
-  logModelEndpoints(catalogue, currentEngineRuntime(current).engine, parseModelList(resolved))
+  const { engine, runtime } = currentEngineRuntime(current)
+  logModelEndpoints(catalogue, engine, parseModelList(resolved))
+  if (budget !== undefined) {
+    for (const warning of memoryWarnings(catalogue, engine, runtime, parseModelList(resolved), budget))
+      logger.warn(warning)
+  }
   const gateway = currentGateway(current)
   if (gateway !== undefined)
     logGatewayEndpoint(gateway)

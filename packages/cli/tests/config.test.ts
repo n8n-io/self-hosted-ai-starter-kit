@@ -32,7 +32,7 @@ vi.mock('@clack/prompts', () => ({
   log: { info: logInfoMock, warn: logWarnMock, success: vi.fn(), error: logErrorMock, step: vi.fn(), message: vi.fn() },
 }))
 
-const { config, CONFIG_KEYS, CONFIG_KEY_DESCRIPTIONS } = await import('../src/commands/config')
+const { config, CONFIG_KEYS, CONFIG_KEY_DESCRIPTIONS, runtimeLabel } = await import('../src/commands/config')
 
 const ENV_CONTENT = `# Which variant of n8n to run in ./compose/n8n
 # Options: dev, build, community or enterprise
@@ -103,8 +103,8 @@ async function readEnv(path: string) {
   return existsSync(path) ? parseEnvContent(await readFile(path, 'utf-8')) : {}
 }
 
-const NVIDIA_LINE = 'x86_64|67353571328|16|Ubuntu|io.containerd.runc.v2,nvidia,runc,\n'
-const ARM_LINE = 'aarch64|17179869184|8|Docker Desktop|io.containerd.runc.v2,runc,\n'
+const NVIDIA_LINE = JSON.stringify({ Architecture: 'x86_64', MemTotal: 67353571328, NCPU: 16, OperatingSystem: 'Ubuntu', Runtimes: { 'io.containerd.runc.v2': {}, nvidia: {}, runc: {} } })
+const ARM_LINE = JSON.stringify({ Architecture: 'aarch64', MemTotal: 17179869184, NCPU: 8, OperatingSystem: 'Docker Desktop', Runtimes: { 'io.containerd.runc.v2': {}, runc: {} } })
 /** The daemon line of `docker info`, every other call is unexpected; fixed host values keep the detection stable */
 function platform(info = ARM_LINE) {
   const calls: string[][] = []
@@ -114,7 +114,7 @@ function platform(info = ARM_LINE) {
       return info
     throw new Error(`Unexpected docker call: ${args.join(' ')}`)
   }
-  return { options: { run, arch: 'arm64', os: 'linux' as const, totalmem: 32 * 1024 ** 3, exists: async () => false }, calls }
+  return { options: { run, arch: 'arm64', os: 'linux' as const, totalmem: 32 * 1024 ** 3, exists: async () => false, exec: async () => Promise.reject(new Error('not installed')) }, calls }
 }
 
 let rootDir: string
@@ -502,10 +502,11 @@ test('config AI_RUNTIME does not warn when every model still runs and the runtim
   await writeCatalogue(rootDir)
   const { options, calls } = platform(NVIDIA_LINE)
 
-  await config(rootDir, ['AI_RUNTIME', 'gpu-nvidia'], options)
+  // the driver and the toolkit answer, so the runtime has everything it depends on
+  await config(rootDir, ['AI_RUNTIME', 'gpu-nvidia'], { ...options, exec: async (file: string) => file === 'nvidia-smi' ? 'NVIDIA GeForce RTX 4090, 24564, 570.133.07\n' : 'NVIDIA Container Toolkit CLI version 1.20.1\n' })
 
   expect(logWarnMock).not.toHaveBeenCalled()
-  expect(logInfoMock).toHaveBeenCalledWith('Detected docker x86_64, 16 cpus, 63 GB memory (Ubuntu), host linux/arm64 32 GB, nvidia gpu')
+  expect(logInfoMock).toHaveBeenCalledWith('Detected docker x86_64, 16 cpus, 63 GB memory (Ubuntu), host linux/arm64 32 GB, nvidia gpu (runtime): NVIDIA GeForce RTX 4090, 24 GB VRAM')
   expect(calls).toEqual([['info', '--format', DOCKER_INFO_FORMAT]])
 })
 
@@ -530,11 +531,61 @@ test('config AI_RUNTIME marks the detected runtime in the prompt and keeps the c
   // the mark lives in the label, not in a hint, so every row shows it (the colour only on a tty)
   const options = selectMock.mock.calls[0]![0].options as { value: string, label: string, hint?: string }[]
   expect(options.map(option => ({ ...option, label: stripVTControlCharacters(option.label) }))).toEqual(
-    AI_RUNTIMES.map(value => ({ value, label: value === 'cpu-arm64' ? 'cpu-arm64 (detected)' : value })),
+    [
+      // a machine without a usable gpu has nothing to recommend
+      { value: 'cpu-arm64', label: 'cpu-arm64 (detected)' },
+      // the rows this machine cannot run say why, and stay selectable
+      { value: 'cpu-x86-64', label: 'cpu-x86-64 (docker runs arm64, emulation only)' },
+      { value: 'gpu-nvidia', label: 'gpu-nvidia (no nvidia gpu)' },
+      { value: 'gpu-amd', label: 'gpu-amd (no /dev/kfd)' },
+    ],
   )
+  expect(options.map(option => option.value)).toEqual([...AI_RUNTIMES])
+  expect(options.every(option => !('disabled' in option))).toBe(true)
   expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({ initialValue: 'cpu-x86-64' }))
   expect(parseEnvContent(await readFile(envPath, 'utf-8')).AI_RUNTIME).toBe('cpu-arm64')
   expect(logWarnMock).not.toHaveBeenCalled()
+})
+
+test('config AI_RUNTIME labels a gpu machine: both runtimes it can run detected, the gpu one recommended, and a gpu docker cannot pass with the reason', async () => {
+  await writeEnv()
+  await writeCatalogue(rootDir)
+  const spark = { Architecture: 'aarch64', MemTotal: 130660777984, NCPU: 20, OperatingSystem: 'Ubuntu 24.04.3 LTS', Runtimes: { runc: {} } }
+  const host = { exists: async (path: string) => path === '/dev/nvidiactl', exec: async (file: string) => file === 'nvidia-smi' ? 'NVIDIA GB10, [N/A], 580.178.04\n' : 'NVIDIA Container Toolkit CLI version 1.20.1\n' }
+  const labels = () => (selectMock.mock.calls.at(-1)![0].options as { label: string }[]).map(option => stripVTControlCharacters(option.label))
+
+  selectMock.mockResolvedValueOnce('gpu-nvidia')
+  await config(rootDir, ['AI_RUNTIME'], { ...platform(JSON.stringify({ ...spark, DiscoveredDevices: [{ Source: 'cdi', ID: 'nvidia.com/gpu=all' }] })).options, ...host })
+  // cpu-arm64 runs here too: detected like the gpu runtime, which is the better of the two
+  expect(labels()).toEqual(['cpu-arm64 (detected)', 'cpu-x86-64 (docker runs arm64, emulation only)', 'gpu-nvidia (detected, recommended)', 'gpu-amd (no /dev/kfd)'])
+  expect(logWarnMock).not.toHaveBeenCalled()
+
+  // the same machine before docker was told about the gpu: the row says so, and choosing it names the fix
+  selectMock.mockResolvedValueOnce('gpu-nvidia')
+  await config(rootDir, ['AI_RUNTIME'], { ...platform(JSON.stringify(spark)).options, ...host })
+  expect(labels()).toEqual(['cpu-arm64 (detected)', 'cpu-x86-64 (docker runs arm64, emulation only)', 'gpu-nvidia (docker cannot pass the gpu)', 'gpu-amd (no /dev/kfd)'])
+  expect(logWarnMock).toHaveBeenCalledWith(expect.stringMatching(/^Missing nvidia gpu in docker for gpu-nvidia: run `sudo nvidia-ctk cdi generate/))
+})
+
+test('runtimeLabel leaves a row plain without a platform or a status, and names a missing dependency', () => {
+  const runtimes = [
+    { runtime: 'cpu-x86-64' as const, present: true, available: true, detail: 'native' },
+    { runtime: 'gpu-nvidia' as const, present: true, available: false, detail: 'missing nvidia driver, nvidia container toolkit' },
+  ]
+
+  expect(runtimeLabel('gpu-nvidia')).toBe('gpu-nvidia')
+  expect(stripVTControlCharacters(runtimeLabel('cpu-x86-64', { runtime: 'cpu-x86-64', runtimes }))).toBe('cpu-x86-64 (detected)')
+  expect(stripVTControlCharacters(runtimeLabel('gpu-nvidia', { runtime: 'cpu-x86-64', runtimes }))).toBe('gpu-nvidia (missing nvidia driver, nvidia container toolkit)')
+  expect(runtimeLabel('gpu-amd', { runtime: 'cpu-x86-64', runtimes })).toBe('gpu-amd')
+
+  // two gpus docker can use: both detected and both recommended, neither is favoured
+  const both = [
+    { runtime: 'cpu-x86-64' as const, present: true, available: true, detail: 'native' },
+    { runtime: 'gpu-nvidia' as const, present: true, available: true, detail: 'runtime' },
+    { runtime: 'gpu-amd' as const, present: true, available: true, detail: '/dev/kfd' },
+  ]
+  expect(both.map(({ runtime }) => stripVTControlCharacters(runtimeLabel(runtime, { runtime: 'gpu-nvidia', runtimes: both }))))
+    .toEqual(['cpu-x86-64 (detected)', 'gpu-nvidia (detected, recommended)', 'gpu-amd (detected, recommended)'])
 })
 
 test('config AI_RUNTIME warns when docker is not running and still writes the value', async () => {
@@ -544,7 +595,7 @@ test('config AI_RUNTIME warns when docker is not running and still writes the va
     throw new Error('Cannot connect to the Docker daemon')
   }
 
-  await config(rootDir, ['AI_RUNTIME', 'cpu-arm64'], { run, arch: 'arm64', os: 'linux', totalmem: 32 * 1024 ** 3, exists: async () => false })
+  await config(rootDir, ['AI_RUNTIME', 'cpu-arm64'], { run, arch: 'arm64', os: 'linux', totalmem: 32 * 1024 ** 3, exists: async () => false, exec: async () => Promise.reject(new Error('not installed')) })
 
   expect(parseEnvContent(await readFile(envPath, 'utf-8')).AI_RUNTIME).toBe('cpu-arm64')
   expect(logWarnMock).toHaveBeenCalledWith(expect.stringContaining('No usable answer from `docker info`'))

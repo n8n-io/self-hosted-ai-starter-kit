@@ -77,6 +77,15 @@ export const COMMAND_HELP = {
       { name: 'set', usage: 'secrets set KEY [value]', description: 'Set a secret' },
     ],
   },
+  machine: {
+    usage: 'machine <info>',
+    description: 'What this machine is and which AI_RUNTIME it can run',
+    notes: ['Reads no .env and changes nothing; safe to paste into an issue'],
+    examples: ['pnpm run machine info', 'pnpm run machine info --json'],
+    subcommands: [
+      { name: 'info', usage: 'machine info [--json]', description: 'Print the host, docker, the gpus and the usable runtimes' },
+    ],
+  },
   n8n: {
     usage: 'n8n <export|import>',
     description: 'Move workflows between the running n8n and export/',
@@ -118,7 +127,7 @@ export const OPTIONS: readonly OptionHelp[] = [
   { usage: '-v, --version', description: 'Show the version' },
   { usage: '-q, --quiet', description: 'Only log errors' },
   { usage: '    --log-level <lvl>', description: 'silent, error, warn, info (default) or debug' },
-  { usage: '    --json', description: 'Print JSON (verify, models read, secrets read)', commands: ['verify', 'models', 'secrets'] },
+  { usage: '    --json', description: 'Print JSON (verify, models read, secrets read, machine info)', commands: ['verify', 'models', 'secrets', 'machine'] },
   { usage: '-y, --yes', description: 'Skip the confirmation (n8n import)', commands: ['n8n'] },
   { usage: '    --credentials', description: 'Include the credentials, in plain text (n8n export, n8n import)', commands: ['n8n'] },
 ]

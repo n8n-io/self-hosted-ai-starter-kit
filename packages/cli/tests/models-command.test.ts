@@ -85,7 +85,7 @@ async function writeEnv(content = ENV_CONTENT) {
   return envPath
 }
 
-const ARM_LINE = 'aarch64|17179869184|8|Docker Desktop|io.containerd.runc.v2,runc,\n'
+const ARM_LINE = JSON.stringify({ Architecture: 'aarch64', MemTotal: 17179869184, NCPU: 8, OperatingSystem: 'Docker Desktop', Runtimes: { 'io.containerd.runc.v2': {}, runc: {} } })
 /** The daemon line of `docker info`, every other call is unexpected; fixed host values keep the detection stable */
 function platform(info = ARM_LINE) {
   const calls: string[][] = []
@@ -95,7 +95,7 @@ function platform(info = ARM_LINE) {
       return info
     throw new Error(`Unexpected docker call: ${args.join(' ')}`)
   }
-  return { options: { run, arch: 'arm64', os: 'linux' as const, totalmem: 32 * 1024 ** 3, exists: async () => false }, calls }
+  return { options: { run, arch: 'arm64', os: 'linux' as const, totalmem: 32 * 1024 ** 3, exists: async () => false, exec: async () => Promise.reject(new Error('not installed')) }, calls }
 }
 
 test('models read prints one block per engine and model and nothing else', async () => {
@@ -349,6 +349,35 @@ test('models select points out an estimate above the docker memory without disab
     { value: 'small', label: 'small', hint: 'Small, small:1b, ~6 GB RAM', disabled: false },
     { value: 'big', label: 'big', hint: 'Big, big:70b, ~40 GB RAM, over the 16 GB of docker memory, needs a big machine', disabled: false },
   ])
+})
+
+test('models select weighs a vllm selection against the unified memory of a DGX Spark', async () => {
+  await writeEnv(ENV_CONTENT.replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=gpu-nvidia'))
+  await writeCatalogue({ models: [
+    { id: 'small', label: 'Small', vllm: { model: 'Org/Small', args: '', memory: 10 } },
+    { id: 'big', label: 'Big', vllm: { model: 'Org/Big', args: '', memory: 130 } },
+  ] })
+  multiselectMock.mockResolvedValue(['small', 'big'])
+  const spark = JSON.stringify({ Architecture: 'aarch64', MemTotal: 130660777984, NCPU: 20, OperatingSystem: 'Ubuntu 24.04.3 LTS', Runtimes: { runc: {} }, DiscoveredDevices: [{ Source: 'cdi', ID: 'nvidia.com/gpu=all' }] })
+  const exec = async (file: string) => file === 'nvidia-smi' ? 'NVIDIA GB10, [N/A], 580.178.04\n' : 'NVIDIA Container Toolkit CLI version 1.20.1\n'
+
+  await models(rootDir, ['select'], {}, { ...platform(spark).options, exec })
+
+  expect(logInfoMock).toHaveBeenCalledWith(expect.stringContaining('nvidia gpu (cdi): NVIDIA GB10, 122 GB unified memory'))
+  const options = multiselectMock.mock.calls[0]![0].options as { value: string, hint: string }[]
+  expect(options.map(option => stripVTControlCharacters(option.hint))).toEqual([
+    'Small, Org/Small, ~10 GB unified memory',
+    'Big, Org/Big, ~130 GB unified memory, over the 122 GB of unified memory',
+  ])
+  expect(logWarnMock.mock.calls.map(call => call[0])).toEqual([
+    'small, big need about 140 GB together, over the 122 GB of unified memory: vllm runs one container per model, all loaded at once',
+    expect.stringContaining('--gpu-memory-utilization'),
+  ])
+
+  // ids on the command line detect nothing, so nothing is weighed
+  logWarnMock.mockClear()
+  await models(rootDir, ['select', 'small,big'], {}, { ...platform(spark).options, exec })
+  expect(logWarnMock).not.toHaveBeenCalled()
 })
 
 test('models select warns when it deselects the model the Assistant runs on, and only while the Assistant is on', async () => {

@@ -25,7 +25,8 @@ pnpm 10 workspace (`packages/*` and `compose`), Node 24.
 | Test and typecheck the CLI | `pnpm run test`, `pnpm --filter n8n-starter-cli run typecheck` |
 | Validate one compose file | `docker compose -f compose/<group>/<service>/docker-compose.yml config --quiet` |
 | Evaluate the Tiltfile, starting nothing | `tilt alpha tiltfile-result -v` |
-| Check tool versions, `.env` files, secrets, networks | `pnpm run verify` |
+| Check tools, `.env` files, secrets, networks, runtime | `pnpm run verify` |
+| Describe the machine and its runtimes | `pnpm run machine info` |
 | Create missing `.env` files, secrets and networks | `pnpm run setup` |
 | Edit the root `.env` without a prompt | `pnpm run config <KEY> <value>`, `pnpm run models select <ids>` |
 | Everything else the CLI does | `pnpm run cli --help` |
@@ -41,7 +42,7 @@ pnpm 10 workspace (`packages/*` and `compose`), Node 24.
 - Compose: images pinned to exact versions; only the external networks `n8n-starter-public` (traefik-routed), `n8n-starter-private` and `n8n-starter-socket` (the socket proxy); expose through the label `traefik.enable=true`, not host ports; a healthcheck on every service; `${VAR:?}` only for secrets and pinned versions, `${VAR:-default}` otherwise, never a bare `${VAR}`; a secret is an empty key in `.env.template` declared in the `.env.json` beside it, never a value.
 - No model name in a compose file: `tilt resources` builds the model overrides from `models.json`. A catalogue `id` is a DNS label and docker names are `<engine>-<id>`; never derive or normalise a name.
 - The Tilt topology lives in `packages/cli/src/commands/tilt.ts`: the Tiltfile only loops over that plan and never creates infrastructure. `setup` never overwrites an existing `.env` value or network.
-- `verify --json`, `tilt resources`, `models read` and `secrets read` write their result to stdout and nothing else: the Tiltfile and pipes parse it.
+- `verify --json`, `tilt resources`, `machine info`, `models read` and `secrets read` write only their result to stdout: the Tiltfile and pipes parse it.
 - Never write or explain an n8n setting from memory: confirm it through the `n8n-docs` MCP server ([.mcp.json](.mcp.json)) and cite the page.
 - Do not commit: the maintainer commits. `.env`, `.env.secrets`, `.volumes/` and `dist/` are gitignored.
 - Reference other files by a path relative to the referencing file.

@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parse } from '@bomb.sh/args'
 import { config } from './commands/config'
+import { machine } from './commands/machine'
 import { models } from './commands/models'
 import { n8n } from './commands/n8n'
 import { reset } from './commands/reset'
@@ -42,13 +43,13 @@ function takesPositionals(command: string): boolean {
 
 /**
  * The most positionals a command takes after its name: config KEY value (and the model of N8N_ASSISTANT), a
- * sub-command alone for n8n and tilt, a sub-command and a value for models and secrets, two values for
+ * sub-command alone for machine, n8n and tilt, a sub-command and a value for models and secrets, two values for
  * models add and secrets set
  */
 function maxPositionals(command: string, [first]: string[]): number {
   if (command === 'config')
     return first === 'N8N_ASSISTANT' ? 3 : 2
-  if (command === 'n8n' || command === 'tilt')
+  if (command === 'machine' || command === 'n8n' || command === 'tilt')
     return 1
   return first === 'add' || first === 'set' ? 3 : 2
 }
@@ -130,8 +131,8 @@ export async function run(argv: string[]) {
   }
 
   const json = args.json === true
-  if (json && !(command === 'verify' || ((command === 'models' || command === 'secrets') && rest[0] === 'read'))) {
-    console.error('--json is only accepted by verify, models read and secrets read')
+  if (json && !(command === 'verify' || ((command === 'models' || command === 'secrets') && rest[0] === 'read') || command === 'machine')) {
+    console.error('--json is only accepted by verify, models read, secrets read and machine info')
     process.exitCode = 1
     return
   }
@@ -168,6 +169,9 @@ export async function run(argv: string[]) {
       break
     case 'secrets':
       await secrets(process.cwd(), rest, { json })
+      break
+    case 'machine':
+      await machine(rest, { json })
       break
     case 'n8n':
       await n8n(process.cwd(), rest, { yes, credentials })

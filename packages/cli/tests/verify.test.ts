@@ -55,8 +55,8 @@ async function addSecrets(variant = 'dev') {
 }
 
 /** An arm64 Docker Desktop with 16 GB, or the same machine with the nvidia runtime registered */
-const INFO_LINE = 'aarch64|17179869184|8|Docker Desktop|io.containerd.runc.v2,runc,\n'
-const NVIDIA_LINE = 'x86_64|67353571328|16|Ubuntu 24.04.1 LTS|io.containerd.runc.v2,nvidia,runc,\n'
+const INFO_LINE = JSON.stringify({ Architecture: 'aarch64', MemTotal: 17179869184, NCPU: 8, OperatingSystem: 'Docker Desktop', Runtimes: { 'io.containerd.runc.v2': {}, runc: {} } })
+const NVIDIA_LINE = JSON.stringify({ Architecture: 'x86_64', MemTotal: 67353571328, NCPU: 16, OperatingSystem: 'Ubuntu 24.04.1 LTS', Runtimes: { 'io.containerd.runc.v2': {}, nvidia: {}, runc: {} } })
 
 /** Networks by name plus the daemon and compose versions (above the minimums unless overridden) and the platform line */
 function fakeDocker(networks: string[], { docker = '29.8.2', compose = '5.5.0', info = INFO_LINE } = {}): DockerRunner {
@@ -74,7 +74,7 @@ function fakeDocker(networks: string[], { docker = '29.8.2', compose = '5.5.0', 
 }
 
 /** Fixed host values so the platform line does not depend on the machine running the tests */
-const HOST = { arch: 'arm64', os: 'linux' as const, totalmem: 32 * 1024 ** 3, exists: async () => false, tilt: async () => 'v0.37.7, built 2026-01-01\n' }
+const HOST = { arch: 'arm64', os: 'linux' as const, totalmem: 32 * 1024 ** 3, exists: async () => false, exec: async () => Promise.reject(new Error('not installed')), tilt: async () => 'v0.37.7, built 2026-01-01\n' }
 const DETECTED_LINE = 'Detected docker aarch64, 8 cpus, 16 GB memory (Docker Desktop), host linux/arm64 32 GB, no gpu'
 
 const NODE = process.version.slice(1)
@@ -405,21 +405,70 @@ test('warns when AI_RUNTIME is not the runtime of the detected platform, without
 test('does not warn when AI_RUNTIME matches the platform, and suggests the gpu runtime of an nvidia daemon', async () => {
   await addTemplate('.', true, ROOT_ENV)
   const matching = await verifyEnvironment(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket']), ...HOST })
-  const nvidia = await verifyEnvironment(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'], { info: NVIDIA_LINE }), ...HOST, arch: 'x64' })
+  const nvidia = await verifyEnvironment(rootDir, { run: fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'], { info: NVIDIA_LINE }), ...HOST, arch: 'x64', exec: async (file: string) => file === 'nvidia-smi' ? 'NVIDIA GeForce RTX 4090, 24564, 570.133.07\n' : 'NVIDIA Container Toolkit CLI version 1.20.1\n' })
 
   expect(matching.runtimeWarning).toBeUndefined()
-  expect(nvidia.platform).toMatchObject({ gpu: 'nvidia', runtime: 'gpu-nvidia', memory: 63 })
+  expect(nvidia.platform).toMatchObject({ gpu: { vendor: 'nvidia', source: 'runtime' }, runtime: 'gpu-nvidia', memory: 63 })
   expect(nvidia.runtimeWarning).toContain('run `pnpm run config AI_RUNTIME gpu-nvidia`')
   expect(nvidia.ok).toBe(true)
 })
 
+/** A DGX Spark: the driver and the toolkit answer on the host, the daemon is given with or without the CDI device */
+const SPARK = { Architecture: 'aarch64', MemTotal: 130660777984, NCPU: 20, OperatingSystem: 'Ubuntu 24.04.3 LTS', Runtimes: { runc: {} } }
+const SPARK_CDI = JSON.stringify({ ...SPARK, DiscoveredDevices: [{ Source: 'cdi', ID: 'nvidia.com/gpu=all' }] })
+const SPARK_HOST = {
+  ...HOST,
+  exists: async (path: string) => path === '/dev/nvidiactl',
+  exec: async (file: string) => file === 'nvidia-smi' ? 'NVIDIA GB10, [N/A], 580.178.04\n' : 'NVIDIA Container Toolkit CLI version 1.20.1\n',
+}
+const NETWORKS = ['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket']
+
+test('lists the dependencies of a present nvidia gpu and only warns about a missing one while a cpu runtime is configured', async () => {
+  await addTemplate('.', true, ROOT_ENV)
+  const cdi = await verifyEnvironment(rootDir, { run: fakeDocker(NETWORKS, { info: SPARK_CDI }), ...SPARK_HOST })
+  const unreachable = await verifyEnvironment(rootDir, { run: fakeDocker(NETWORKS, { info: JSON.stringify(SPARK) }), ...SPARK_HOST })
+  const found = formatVerifyResult(rootDir, cdi)
+  const report = formatVerifyResult(rootDir, unreachable)
+
+  expect(cdi.platform).toMatchObject({ gpu: { vendor: 'nvidia', source: 'cdi', memory: { kind: 'unified', gb: 122 } }, runtime: 'gpu-nvidia' })
+  expect(found.info).toEqual([expect.stringContaining('nvidia gpu (cdi): NVIDIA GB10, 122 GB unified memory')])
+  expect(found.success).toEqual(expect.arrayContaining(['Found nvidia driver 580.178.04 (NVIDIA GB10)', 'Found nvidia container toolkit 1.20.1', 'Found nvidia gpu in docker (cdi device)']))
+  expect(found.warnings).toEqual(['AI_RUNTIME=cpu-arm64 does not match the detected platform, run `pnpm run config AI_RUNTIME gpu-nvidia`'])
+
+  // AI_RUNTIME=cpu-arm64 runs without the gpu: what keeps the gpu from docker is a warning that names its fix
+  expect(unreachable.ok).toBe(true)
+  expect(report.warnings).toEqual([expect.stringMatching(/^Missing nvidia gpu in docker for gpu-nvidia: run `sudo nvidia-ctk cdi generate/)])
+  expect(report.errors).toEqual([])
+})
+
+test('fails when the configured AI_RUNTIME lacks a dependency, and passes once the machine has them all', async () => {
+  await addTemplate('.', true, ROOT_ENV.replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=gpu-nvidia'))
+  const ready = await verifyEnvironment(rootDir, { run: fakeDocker(NETWORKS, { info: SPARK_CDI }), ...SPARK_HOST })
+  const unreachable = await verifyEnvironment(rootDir, { run: fakeDocker(NETWORKS, { info: JSON.stringify(SPARK) }), ...SPARK_HOST })
+  const bare = await verifyEnvironment(rootDir, { run: fakeDocker(NETWORKS, { info: JSON.stringify(SPARK) }), ...HOST })
+
+  expect(ready.ok).toBe(true)
+  expect(formatVerifyResult(rootDir, ready)).toMatchObject({ warnings: [], errors: [] })
+
+  expect(unreachable.ok).toBe(false)
+  expect(formatVerifyResult(rootDir, unreachable).errors).toEqual([expect.stringMatching(/^Missing nvidia gpu in docker for gpu-nvidia: run `sudo nvidia-ctk/)])
+
+  // a machine without any nvidia hardware: every dependency of the configured runtime is an error
+  expect(bare.ok).toBe(false)
+  expect(formatVerifyResult(rootDir, bare).errors.map(line => line.split(':')[0])).toEqual([
+    'Missing nvidia driver for gpu-nvidia',
+    'Missing nvidia container toolkit for gpu-nvidia',
+    'Missing nvidia gpu in docker for gpu-nvidia',
+  ])
+})
+
 test('verify logs the mismatch at the warn level and stays silent about the platform at the error level', async () => {
-  await addTemplate('.', true, ROOT_ENV.replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=gpu-amd'))
+  await addTemplate('.', true, ROOT_ENV.replace('AI_RUNTIME=cpu-arm64', 'AI_RUNTIME=cpu-x86-64'))
   const run = fakeDocker(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
 
   setLogLevel('warn')
   await verify(rootDir, { run, ...HOST })
-  expect(vi.mocked(clack.log.warn).mock.calls.map(call => call[0])).toEqual([expect.stringContaining('AI_RUNTIME=gpu-amd does not match the detected platform')])
+  expect(vi.mocked(clack.log.warn).mock.calls.map(call => call[0])).toEqual([expect.stringContaining('AI_RUNTIME=cpu-x86-64 does not match the detected platform')])
   expect(clack.log.info).not.toHaveBeenCalled()
 
   vi.clearAllMocks()

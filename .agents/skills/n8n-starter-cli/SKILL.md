@@ -5,7 +5,7 @@ description: Conventions for the n8n-starter CLI in packages/cli. Use this skill
 
 # n8n-starter CLI
 
-Operational rules for `packages/cli`, the `n8n-starter` CLI that the root scripts (`pnpm run setup|verify|config|models|secrets|reset|cli`) and the [Tiltfile](../../../Tiltfile) call as `node packages/cli/dist/index.mjs <command>`. The section "n8n-starter CLI" of [SPEC.md](../../../SPEC.md) holds the behaviour contract, `packages/cli/README.md` is the package's usage page and `COMMAND_HELP` in `src/help.ts` is what `--help` prints. Paths starting with `src/` or `tests/` are relative to `packages/cli/`.
+Operational rules for `packages/cli`, the `n8n-starter` CLI that the root scripts (`pnpm run setup|verify|config|models|secrets|machine|reset|cli`) and the [Tiltfile](../../../Tiltfile) call as `node packages/cli/dist/index.mjs <command>`. The section "n8n-starter CLI" of [SPEC.md](../../../SPEC.md) holds the behaviour contract, `packages/cli/README.md` is the package's usage page and `COMMAND_HELP` in `src/help.ts` is what `--help` prints. Paths starting with `src/` or `tests/` are relative to `packages/cli/`.
 
 | Reference | Read it when |
 | --- | --- |
@@ -25,8 +25,8 @@ The Tilt plan (`src/commands/tilt.ts`, `src/schemas/tilt.ts`) follows the [tilt]
 ## Contracts to keep
 
 - `verify --json` is the Tiltfile's gate: stdout holds exactly one JSON report `{ ok, success, info, warnings, errors, hints }`. The report carries no markers, the consumer renders them. In text mode `--log-level error` prints nothing on success and only the failed checks and hints otherwise.
-- `tilt resources` is the Tiltfile's plan, run with `--log-level error`: on exit 0 stdout holds exactly one JSON document, on exit 1 the logged reason. `models read` and `secrets read` follow the same stdout contract (the `key=value` lines carry colour codes only on a tty). How the Tiltfile consumes both: [tilt](../tilt/SKILL.md) skill.
-- Every other line of output goes through `logger` (`src/utils/logger.ts`), which writes to stdout too, errors included. `console.log` is reserved for the result of those four commands, `--help` and `--version`; never add output that bypasses `logger`.
+- `tilt resources` is the Tiltfile's plan, run with `--log-level error`: on exit 0 stdout holds exactly one JSON document, on exit 1 the logged reason. `models read`, `secrets read` and `machine info` follow the same stdout contract (the `key=value` lines carry colour codes only on a tty). How the Tiltfile consumes both: [tilt](../tilt/SKILL.md) skill.
+- Every other line of output goes through `logger` (`src/utils/logger.ts`), which writes to stdout too, errors included. `console.log` is reserved for the result of those commands, `--help` and `--version`; never add output that bypasses `logger`.
 - `setup`, `secrets set` and `reset` are the only writers of per-service `.env` files and of the `.env.secrets` beside them; `config` and `models select` edit the root `.env` only, with one exception: `config N8N_ASSISTANT` also writes the two model keys of `compose/n8n/.env` (`writeAssistantModel`), never a secret. Nothing ever overwrites a filled value (derived state is the exception: a link follows its source and a derived value such as a bcrypt hash its input) or touches an existing docker network; `setup` fills a secret that is absent, empty or still equal to its template value, and sets `AI_RUNTIME` only in a root `.env` it created in the same run (a `skipped` one gets a warning at most).
 - Commands are idempotent: re-running them changes nothing that is already in place.
 - User-facing text names the CLI `n8n-starter` in intros and help; every "run …" hint names the root script through `runCommand()` of `src/utils/format.ts` (`pnpm run setup`, `pnpm run secrets set KEY`), since the root scripts are the only documented way to run the CLI (no global install).
@@ -53,7 +53,7 @@ The Tilt plan (`src/commands/tilt.ts`, `src/schemas/tilt.ts`) follows the [tilt]
 - `--version` reads `../package.json` relative to `dist/index.mjs` (`import.meta.url`): keep the bundle one level below `package.json`. It prints `0.0.0` today.
 - The root scripts pass only the command name; test flags against the bundle directly (`node packages/cli/dist/index.mjs verify --log-level error`).
 - SPEC.md says `pnpm typecheck`; there is no root script of that name. Use `pnpm --filter n8n-starter-cli run typecheck` or run it inside `packages/cli/`.
-- Platform detection (`detectPlatform`) runs in `setup`, `verify`, `config AI_RUNTIME` and the `models select` prompt (also reached through `config AI_MODELS`) only, always through the injectable `run`; tests pass a fake `info` answer and the host seams (`arch`, `os`, `totalmem`, `exists`) or the result depends on the machine running them. A mismatch is a warning everywhere, never a failure or an exit code.
+- Platform detection (`detectPlatform`) runs in `setup`, `verify`, `config AI_RUNTIME`, `machine info` and the `models select` prompt (also reached through `config AI_MODELS`) only, always through the injectable `run`; tests pass a fake `info` answer and the host seams (`arch`, `os`, `totalmem`, `exists`, `exec`) or the result depends on the machine running them: without `exec` a test runs the real `nvidia-smi`. A mismatch is a warning everywhere, never a failure or an exit code; a dependency the configured `AI_RUNTIME` lacks fails `verify`.
 
 ## Scaffolding (do not build on)
 

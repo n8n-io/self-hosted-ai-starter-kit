@@ -1,5 +1,6 @@
 import type { AiEngine, AiGateway, AiRuntime } from '../schemas/config'
 import type { Model, ModelEntry, ModelsCatalogue } from '../schemas/models'
+import type { MemoryBudget } from './platform'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { styleText } from 'node:util'
@@ -146,41 +147,81 @@ export function unsupportedModels(catalogue: ModelsCatalogue, engine: AiEngine, 
   return models.filter(id => !served.has(id))
 }
 
-/** The catalogue `memory` (an estimate in GB) with the unit of the runtime: `~6 GB RAM`, or VRAM on a gpu runtime */
-export function formatMemory(memory: number, runtime: AiRuntime): string {
+/**
+ * The catalogue `memory` (an estimate in GB) with the unit of the runtime: `~6 GB RAM`, VRAM on a gpu runtime,
+ * or `unified memory` on a gpu that shares the system memory
+ */
+export function formatMemory(memory: number, runtime: AiRuntime, kind?: MemoryBudget['kind']): string {
+  if (runtime.startsWith('gpu-') && kind === 'unified')
+    return `~${memory} GB unified memory`
   return `~${memory} GB ${runtime.startsWith('gpu-') ? 'VRAM' : 'RAM'}`
 }
 
-export interface ModelOptionLimits {
-  /** The memory of the Docker VM in GB (see ./platform.ts); an estimate above it is pointed out on the cpu runtimes */
-  memory?: number
+/**
+ * The memory the estimates compare with (memoryBudget in ./platform/index.ts): the docker memory in GB, which
+ * counts on the cpu runtimes only, or the memory of the gpu, which counts on the gpu runtimes only. Without a
+ * `kind` it is the docker memory.
+ */
+export type ModelOptionLimits = MemoryBudget
+
+/** The budget that applies on the runtime and how to name it: `the 16 GB of docker memory`; nothing when it does not apply */
+function memoryLimit(runtime: AiRuntime, { memory, kind = 'docker' }: ModelOptionLimits): { memory: number, label: string } | undefined {
+  if (memory === undefined || runtime.startsWith('gpu-') === (kind === 'docker'))
+    return undefined
+  const what = kind === 'docker' ? 'GB of docker memory' : kind === 'unified' ? 'GB of unified memory' : 'GB VRAM'
+  return { memory, label: `the ${memory} ${what}` }
 }
 
 /**
  * Every entry of the engine as prompt option: the id is the AI_MODELS value, the hint shows what it is and
  * what it needs, and an entry the runtime cannot run stays visible but disabled, with the reason in yellow
- * (styleText keeps the hint plain without a tty or with NO_COLOR, like the prompt itself). On a cpu runtime an
- * estimate above the docker memory is pointed out in yellow too, but stays selectable: the estimate is a guard,
- * not a limit (see ../../../../SPEC.md), and the VRAM of a gpu is unknown here.
+ * (styleText keeps the hint plain without a tty or with NO_COLOR, like the prompt itself). An estimate above
+ * the memory of the runtime (the docker memory on a cpu runtime, the VRAM or the unified memory of a gpu the
+ * driver told about) is pointed out in yellow too, but stays selectable: the estimate is a guard, not a limit
+ * (see ../../../../SPEC.md).
  */
-export function modelOptions(catalogue: ModelsCatalogue, engine: AiEngine, runtime: AiRuntime, { memory }: ModelOptionLimits = {}): ModelOption[] {
+export function modelOptions(catalogue: ModelsCatalogue, engine: AiEngine, runtime: AiRuntime, limits: ModelOptionLimits = {}): ModelOption[] {
+  const limit = memoryLimit(runtime, limits)
   return engineEntries(catalogue, engine).map((entry) => {
     const runs = runsOn(entry, runtime)
-    const over = memory !== undefined && entry.memory !== undefined && !runtime.startsWith('gpu-') && entry.memory > memory
+    const over = limit !== undefined && entry.memory !== undefined && entry.memory > limit.memory
     return {
       value: entry.id,
       label: entry.id,
       hint: [
         entry.label,
         entry.model,
-        entry.memory !== undefined && formatMemory(entry.memory, runtime),
-        over && styleText('yellow', `over the ${memory} GB of docker memory`),
+        entry.memory !== undefined && formatMemory(entry.memory, runtime, limits.kind),
+        over && styleText('yellow', `over ${limit.label}`),
         entry.note,
         !runs && styleText('yellow', `not on ${runtime}`),
       ].filter(Boolean).join(', '),
       disabled: !runs,
     }
   })
+}
+
+/** The vllm env file a machine keeps its own `vllm serve` flags in (VLLM_EXTRA_ARGS) */
+const VLLM_ENV_FILE = 'compose/models/vllm/.env'
+
+/**
+ * What a selection means for the memory of the runtime, as warnings. Only vllm gets some: it runs one container
+ * per model, all loaded at once, while ollama loads a model on demand. The estimates of the selection are summed
+ * against the memory of the runtime, and on a gpu with unified memory the share vllm reserves per container is
+ * pointed out, since it is a share of the system memory the rest of the stack lives in (see ../../../../SPEC.md).
+ */
+export function memoryWarnings(catalogue: ModelsCatalogue, engine: AiEngine, runtime: AiRuntime, ids: string[], limits: ModelOptionLimits = {}): string[] {
+  if (engine !== 'vllm' || ids.length === 0)
+    return []
+  const warnings: string[] = []
+  const limit = memoryLimit(runtime, limits)
+  const selected = engineEntries(catalogue, engine).filter(entry => ids.includes(entry.id))
+  const total = selected.reduce((sum, entry) => sum + (entry.memory ?? 0), 0)
+  if (limit !== undefined && selected.length > 1 && total > limit.memory)
+    warnings.push(`${ids.join(', ')} need about ${total} GB together, over ${limit.label}: vllm runs one container per model, all loaded at once`)
+  if (limit !== undefined && limits.kind === 'unified')
+    warnings.push(`vllm reserves a share of the gpu memory per container (\`--gpu-memory-utilization\`, 0.92 by default), and on unified memory that is the system memory the rest of the stack uses too: give each container a smaller share with VLLM_EXTRA_ARGS='--gpu-memory-utilization=<share>' in ${VLLM_ENV_FILE}`)
+  return warnings
 }
 
 /**
