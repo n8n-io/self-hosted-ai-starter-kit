@@ -1,0 +1,163 @@
+{
+  "updatedAt": "2026-11-30T07:34:02.851Z",
+  "createdAt": "2026-11-27T07:32:43.725Z",
+  "id": "tTcULhvUH6ayp8se",
+  "name": "Every 10s ask Ollama",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "What is the current date and time?",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        192,
+        0
+      ],
+      "id": "d8cbdf74-db47-4e58-a755-7374be5c89a7",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 10
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -32,
+        0
+      ],
+      "id": "3aa83d08-dfa0-49bc-91f6-3650d8fe87fc",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dateTimeTool",
+      "typeVersion": 2,
+      "position": [
+        328,
+        232
+      ],
+      "id": "ae074da9-0584-4caf-a8b7-866798c0a7ee",
+      "name": "Date & Time"
+    },
+    {
+      "parameters": {
+        "model": "qwen3.5:0.8b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        200,
+        232
+      ],
+      "id": "24e38079-678d-4ccc-a483-2062e29133d4",
+      "name": "Ollama Chat Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "wflvFPhARYLnzOBA",
+          "name": "Ollama account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Date & Time": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": {
+    "node:Schedule Trigger": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "7b3625df-9146-416a-b3d3-54c11fa20b4e",
+  "activeVersionId": null,
+  "versionCounter": 19,
+  "triggerCount": 1,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-11-27T13:34:45.261Z",
+      "createdAt": "2026-11-27T13:34:45.261Z",
+      "role": "workflow:owner",
+      "workflowId": "tTcULhvUH6ayp8se",
+      "projectId": "RqpF0gs3XvEXwqS4",
+      "project": {
+        "updatedAt": "2026-11-27T13:33:41.400Z",
+        "createdAt": "2026-11-27T13:33:38.547Z",
+        "id": "RqpF0gs3XvEXwqS4",
+        "name": "Instance Owner <owner@example.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "fe9c50cb-c979-4396-bfd7-eaabc84d6752"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}
