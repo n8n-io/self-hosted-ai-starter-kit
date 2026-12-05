@@ -34,7 +34,7 @@ The Tilt plan (`src/commands/tilt.ts`, `src/schemas/tilt.ts`) follows the [tilt]
 
 ## Output and arguments
 
-- `logger` wraps clack's output behind one process-wide level and keeps clack's symbol per level; `hint` logs at the error level under `💡` (`HINT_SYMBOL`) so a fix never looks like a failure. Never prepend a second marker to a message.
+- `logger` wraps clack's output behind one process-wide level and keeps clack's symbol per level; it counts the warnings it lets through and `run` of `src/index.ts` ends every command with `logger.warningSummary()`, a yellow `▲  2 warnings` line after the outro (nothing without a warning or below the warn level), so log a warning with `logger.warn` only; `hint` logs at the error level under `💡` (`HINT_SYMBOL`) so a fix never looks like a failure. Never prepend a second marker to a message.
 - Interactive prompts are input, not output: the log level never silences them.
 - `@bomb.sh/args` types a flag by its raw key before resolving aliases, so every short alias (`h`, `v`, `q`) and every value-less flag (`json`) is listed in `boolean`; otherwise it swallows the next token as its value.
 - Positional arguments come from `positionals(argv)` in `src/index.ts`, not from the parser's `_`: the parser coerces them (`123` to a number, `true` to a boolean, `""` dropped, everything after `--` dropped). pnpm forwards `pnpm run config KEY value --log-level error` unchanged; never document a `--` separator (pnpm passes it through and the parser then drops what follows).

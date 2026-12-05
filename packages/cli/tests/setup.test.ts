@@ -1,5 +1,5 @@
 import type { DockerRunner } from '../src/utils/docker'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as clack from '@clack/prompts'
@@ -137,6 +137,25 @@ test('setup creates the n8n docker networks that are missing', async () => {
   expect(DOCKER_NETWORKS).toEqual(['n8n-starter-public', 'n8n-starter-private', 'n8n-starter-socket'])
   expect(created).toEqual(['n8n-starter-public', 'n8n-starter-socket'])
   expect(await readFile(join(rootDir, 'compose/n8n/.env'), 'utf-8')).toBe('KEY=value\n')
+})
+
+test('setup creates the bind-mount folders of the compose files as the current user, once', async () => {
+  await addTemplate('compose/n8n')
+  await writeFile(join(rootDir, 'compose/n8n/docker-compose.yml'), '      - ${VOLUMES_PATH:-../../.volumes}/n8n/data:/home/node/.n8n\n')
+  const previous = process.env.VOLUMES_PATH
+  delete process.env.VOLUMES_PATH
+
+  try {
+    await setup(rootDir, { run: fakeDocker(), ...HOST })
+    await setup(rootDir, { run: fakeDocker(), ...HOST })
+  } finally {
+    if (previous !== undefined)
+      process.env.VOLUMES_PATH = previous
+  }
+
+  expect((await stat(join(rootDir, '.volumes/n8n/data'))).uid).toBe(process.getuid?.())
+  expect(vi.mocked(clack.log.success).mock.calls.filter(([line]) => String(line).includes('bind-mount'))).toEqual([['Created 1 bind-mount folder(s) in .volumes']])
+  expect(clack.outro).toHaveBeenLastCalledWith(expect.stringContaining('0 folder(s) and 0 docker network(s) created.'))
 })
 
 test('setup signs off with the n8n logo, the ready line and the next steps after the summary', async () => {

@@ -12,7 +12,7 @@ import { setup } from './commands/setup'
 import { tilt } from './commands/tilt'
 import { verify } from './commands/verify'
 import { isCommand, renderHelp, subcommandNames } from './help'
-import { DEFAULT_LOG_LEVEL, LOG_LEVELS, parseLogLevel, setLogLevel } from './utils/logger'
+import { DEFAULT_LOG_LEVEL, logger, LOG_LEVELS, parseLogLevel, resetWarningCount, setLogLevel } from './utils/logger'
 
 function getVersion(): string {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8'))
@@ -101,6 +101,7 @@ export async function run(argv: string[]) {
   }
 
   setLogLevel(level)
+  resetWarningCount()
 
   if (!isCommand(command)) {
     usageError(`Unknown command: ${command}`, renderHelp())
@@ -180,6 +181,9 @@ export async function run(argv: string[]) {
       await tilt(process.cwd(), rest)
       break
   }
+
+  // whatever the command: the number of warnings it logged is its last line
+  logger.warningSummary()
 }
 
 /** Whether this file is the process entry: argv[1] is the bin symlink of the package manager, so compare canonical paths */

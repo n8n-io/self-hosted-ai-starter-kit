@@ -28,7 +28,7 @@ export const COMMAND_HELP = {
   setup: {
     usage: 'setup',
     description: 'Create the .env files, their secrets and the docker networks',
-    notes: ['Safe to re-run: existing files, values and networks are kept'],
+    notes: ['Also creates the n8n data and logs folders in .volumes/ as your user', 'Safe to re-run: existing files, values, folders and networks are kept'],
     examples: ['pnpm run setup'],
   },
   verify: {

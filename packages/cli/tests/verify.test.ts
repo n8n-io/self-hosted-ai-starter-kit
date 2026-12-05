@@ -478,3 +478,21 @@ test('verify logs the mismatch at the warn level and stays silent about the plat
   expect(clack.log.warn).not.toHaveBeenCalled()
   expect(clack.log.info).not.toHaveBeenCalled()
 })
+
+test('warns about a root-owned bind-mount folder by naming the volumes root alone, with the recursive chown, without failing', async () => {
+  await addTemplate('.', true)
+  const result = await verifyEnvironment(rootDir, { run: fakeDocker(NETWORKS), ...HOST, uid: 1000 })
+  const line = (root: string) => `The owner of ${root} does not match your user: root owns folders in it, so a container that does not run as root cannot write there. Fix: \`sudo chown -R "$(id -u):$(id -g)" ${root}\``
+
+  // one sub-folder is the problem: neither the warning nor the fix names it
+  const report = formatVerifyResult(rootDir, { ...result, volumesRoot: join(rootDir, '.volumes'), rootOwnedVolumes: [join(rootDir, '.volumes/n8n/data')] })
+
+  expect(result.rootOwnedVolumes).toEqual([])
+  expect(report.ok).toBe(result.ok)
+  expect(report.warnings.filter(warning => warning.includes('owner'))).toEqual([line('.volumes')])
+  expect(report.hints).toEqual([])
+
+  // a VOLUMES_PATH outside the repo is named by its absolute path
+  const outside = formatVerifyResult(rootDir, { ...result, volumesRoot: '/mnt/n8n-data', rootOwnedVolumes: ['/mnt/n8n-data'] })
+  expect(outside.warnings).toContain(line('/mnt/n8n-data'))
+})

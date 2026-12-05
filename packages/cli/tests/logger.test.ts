@@ -1,6 +1,6 @@
 import * as clack from '@clack/prompts'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { DEFAULT_LOG_LEVEL, getLogLevel, HINT_SYMBOL, LOG_LEVELS, logger, parseLogLevel, setLogLevel } from '../src/utils/logger'
+import { DEFAULT_LOG_LEVEL, getLogLevel, getWarningCount, HINT_SYMBOL, LOG_LEVELS, logger, parseLogLevel, resetWarningCount, setLogLevel, WARNING_SYMBOL } from '../src/utils/logger'
 
 vi.mock('@clack/prompts', () => ({
   intro: vi.fn(),
@@ -11,6 +11,7 @@ vi.mock('@clack/prompts', () => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetWarningCount()
 })
 
 afterEach(() => {
@@ -107,4 +108,37 @@ test('parseLogLevel accepts exactly the known level names', () => {
   expect(parseLogLevel(undefined)).toBeUndefined()
   expect(parseLogLevel(false)).toBeUndefined()
   expect(parseLogLevel(true)).toBeUndefined()
+})
+
+test('warningSummary prints the number of warnings logged, as a line of its own after the guide', () => {
+  logger.warningSummary()
+  expect(clack.log.message).not.toHaveBeenCalled()
+
+  logger.warn('first')
+  logger.warningSummary()
+  expect(clack.log.message).toHaveBeenLastCalledWith(`${WARNING_SYMBOL}  1 warning`, { withGuide: false, spacing: 0 })
+
+  logger.warn('second')
+  logger.warningSummary()
+  expect(getWarningCount()).toBe(2)
+  expect(clack.log.message).toHaveBeenLastCalledWith(`${WARNING_SYMBOL}  2 warnings`, { withGuide: false, spacing: 0 })
+
+  resetWarningCount()
+  vi.clearAllMocks()
+  logger.warningSummary()
+  expect(clack.log.message).not.toHaveBeenCalled()
+})
+
+test('a warning the log level hides is not counted, and the summary is silent below the warn level', () => {
+  setLogLevel('error')
+  logger.warn('hidden')
+  expect(getWarningCount()).toBe(0)
+
+  setLogLevel('warn')
+  logger.warn('shown')
+  setLogLevel('error')
+  logger.warningSummary()
+
+  expect(getWarningCount()).toBe(1)
+  expect(clack.log.message).not.toHaveBeenCalled()
 })

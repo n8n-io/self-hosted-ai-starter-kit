@@ -101,6 +101,8 @@ The commands work on the current working directory: run them from the repository
 | `-y`, `--yes` | Skip the confirmation (`n8n import`) |
 | `--credentials` | Include the credentials, in plain text (`n8n export`, `n8n import`) |
 
+A command that logged a warning ends with their number (`▲  2 warnings`), so one that scrolled away is not missed.
+
 ## Libraries
 
 - [@bomb.sh/args](https://www.npmjs.com/package/@bomb.sh/args) - A <1kB library for parsing CLI flags

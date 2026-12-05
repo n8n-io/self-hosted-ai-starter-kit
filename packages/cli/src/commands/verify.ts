@@ -3,12 +3,13 @@ import type { Platform, PlatformOptions, RelevantCheck } from '../utils/platform
 import type { RequirementCheck, RequirementOptions } from '../utils/requirements'
 import type { SecretCheck } from './secrets'
 import { access } from 'node:fs/promises'
-import { dirname, join, relative } from 'node:path'
+import { dirname, isAbsolute, join, relative } from 'node:path'
 import { listDockerNetworks } from '../utils/docker'
-import { runCommand } from '../utils/format'
+import { runCommand, warning } from '../utils/format'
 import { logger } from '../utils/logger'
 import { detectPlatform, formatPlatform, formatRuntimeCheck, relevantChecks, runtimeMismatch } from '../utils/platform'
 import { checkRequirements } from '../utils/requirements'
+import { rootOwnedVolumeDirs, volumesRoot } from '../utils/volumes'
 import { checkSecrets, FAILED_SECRET_STATUSES, formatSecretCheck, readRootConfigIfValid, readSecretState } from './secrets'
 import { DOCKER_NETWORKS, findEnvTemplates } from './setup'
 
@@ -45,11 +46,18 @@ export interface VerifyResult {
    * hardware is present, where a missing one is a warning (see ../utils/platform/index.ts)
    */
   runtimeChecks: RelevantCheck[]
+  /** The root of the bind-mounted data, .volumes/ or an exported VOLUMES_PATH (see ../utils/volumes.ts) */
+  volumesRoot: string
+  /** That root and the bind-mount folders in it owned by root while verify is not: a container that runs as another user cannot write them; a warning, never a failure */
+  rootOwnedVolumes: string[]
   ok: boolean
 }
 
 /** The probes verify runs: the tool versions, the docker networks and the platform */
-export type VerifyProbeOptions = RequirementOptions & PlatformOptions
+export type VerifyProbeOptions = RequirementOptions & PlatformOptions & {
+  /** The uid the bind-mount folders are checked against, `process.getuid()` by default */
+  uid?: number
+}
 
 async function fileExists(path: string): Promise<boolean> {
   try {
@@ -112,6 +120,8 @@ export async function verifyEnvironment(rootDir: string, docker: VerifyProbeOpti
     runtimeChecks = relevantChecks(platform, config?.AI_RUNTIME)
   }
 
+  const rootOwnedVolumes = await rootOwnedVolumeDirs(rootDir, 'uid' in docker ? docker.uid : process.getuid?.())
+
   const ok = requirements.every(check => check.ok)
     && dockerError === undefined
     && secretsError === undefined
@@ -120,7 +130,7 @@ export async function verifyEnvironment(rootDir: string, docker: VerifyProbeOpti
     && networks.every(check => check.exists)
     && runtimeChecks.every(check => check.ok || !check.required)
 
-  return { requirements, envFiles, secrets, secretsError, networks, dockerError, platform, runtimeWarning, runtimeChecks, ok }
+  return { requirements, envFiles, secrets, secretsError, networks, dockerError, platform, runtimeWarning, runtimeChecks, volumesRoot: volumesRoot(rootDir), rootOwnedVolumes, ok }
 }
 
 /** The lines of a verify run by level, plus the commands that fix the failures; the text and the --json output print the same report */
@@ -202,6 +212,15 @@ export function formatVerifyResult(rootDir: string, result: VerifyResult): Verif
   if (result.runtimeWarning !== undefined)
     report.warnings.push(result.runtimeWarning)
 
+  // docker created these as root: setup leaves an existing folder alone, so only a chown fixes them. Whichever
+  // folder it is, the warning names the root alone and its fix is recursive; it names its own fix, so no hint follows
+  if (result.rootOwnedVolumes.length > 0) {
+    // an exported VOLUMES_PATH may point outside the repo, where a relative path would start with ../
+    const inRepo = relative(rootDir, result.volumesRoot)
+    const root = inRepo === '' || inRepo.startsWith('..') || isAbsolute(inRepo) ? result.volumesRoot : inRepo
+    report.warnings.push(`The owner of ${root} does not match your user: root owns folders in it, so a container that does not run as root cannot write there. Fix: \`sudo chown -R "$(id -u):$(id -g)" ${root}\``)
+  }
+
   // `setup` creates the missing files and networks and fills the generated and linked secrets; a required
   // human secret names `secrets set` on its own line, an invalid manifest names its file, docker must be started
   const setupFixes = result.envFiles.some(check => !check.exists)
@@ -231,7 +250,7 @@ export async function verify(rootDir = process.cwd(), docker: VerifyProbeOptions
   }
 
   for (const line of report.warnings)
-    logger.warn(line)
+    logger.warn(warning(line))
   for (const line of report.success)
     logger.success(line)
   for (const line of report.info)

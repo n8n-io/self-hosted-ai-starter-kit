@@ -42,7 +42,7 @@ git clone https://github.com/n8n-io/self-hosted-ai-starter-kit.git
 cd self-hosted-ai-starter-kit
 pnpm install
 pnpm run build   # the n8n-starter CLI
-pnpm run setup   # .env files, secrets and docker networks
+pnpm run setup   # .env files, secrets, n8n's .volumes/ folders and docker networks
 pnpm run dev     # Tilt starts the stack, Ctrl+C stops it
 ```
 
@@ -180,7 +180,7 @@ How it fits together, with the reasoning in [SPEC.md](./SPEC.md):
 
 | Command | What it does |
 | --- | --- |
-| `pnpm run setup` | create the missing `.env` files, secrets and docker networks; safe to re-run |
+| `pnpm run setup` | create the missing `.env` files, secrets, n8n's `.volumes/` folders and docker networks; safe to re-run |
 | `pnpm run dev` | start the stack with Tilt, Ctrl+C stops it |
 | `pnpm run verify` | check the tools, `.env` files, secrets, networks and what `AI_RUNTIME` depends on, changing nothing |
 | `pnpm run machine info` | print what this machine is (host, Docker, GPUs) and which `AI_RUNTIME` it can run; `--json` for a script, safe to paste into an issue |

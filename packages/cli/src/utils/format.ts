@@ -23,6 +23,15 @@ export function accent(text: string, depth = process.stdout.isTTY ? process.stdo
 }
 
 /**
+ * A warning line for the terminal: yellow, with every command quoted in backticks in the accent colour so the fix
+ * stands out. Each part is coloured on its own, since the accent ends with the reset of the foreground colour.
+ * Plain without a tty or with NO_COLOR, like accent.
+ */
+export function warning(line: string, depth?: number): string {
+  return line.split(/(`[^`]+`)/).map(part => part === '' ? part : part.startsWith('`') ? accent(part, depth) : styleText('yellow', part)).join('')
+}
+
+/**
  * A `KEY=value` line for stdout with the key in the accent colour of the help table; it stays plain without a tty
  * or with NO_COLOR, so a piped `secrets read` or `models read` carries no escape codes
  */

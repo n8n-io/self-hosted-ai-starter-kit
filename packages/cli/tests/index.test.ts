@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { run } from '../src'
-import { getLogLevel, setLogLevel } from '../src/utils/logger'
+import { getLogLevel, logger, setLogLevel } from '../src/utils/logger'
 
 const { verifyMock, configMock, modelsMock, secretsMock, machineMock, n8nMock, tiltMock } = vi.hoisted(() => ({ verifyMock: vi.fn(), configMock: vi.fn(), modelsMock: vi.fn(), secretsMock: vi.fn(), machineMock: vi.fn(), n8nMock: vi.fn(), tiltMock: vi.fn() }))
 
@@ -322,4 +322,30 @@ test.each([
   expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`Unknown command: ${argv.at(-1)}`))
   expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('n8n-starter <command> [sub-command] [value] [options]'))
   expect(process.exitCode).toBe(1)
+})
+
+test('a command that logged warnings ends with their number, counted anew for every run', async () => {
+  const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+  const written = () => writeSpy.mock.calls.map((call: unknown[]) => String(call[0])).join('')
+  try {
+    verifyMock.mockImplementationOnce(async () => {
+      logger.warn('first')
+      logger.warn('second')
+      logger.outro('done')
+    })
+    await run(['verify'])
+    expect(written().trimEnd().split('\n').at(-1)).toContain('2 warnings')
+
+    // the next command starts from zero and a command without a warning adds no line
+    writeSpy.mockClear()
+    await run(['verify'])
+    expect(written()).toBe('')
+
+    // hidden warnings are not announced either
+    verifyMock.mockImplementationOnce(async () => logger.warn('hidden'))
+    await run(['verify', '--log-level', 'error'])
+    expect(written()).toBe('')
+  } finally {
+    writeSpy.mockRestore()
+  }
 })

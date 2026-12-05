@@ -14,6 +14,7 @@ import { logger } from '../utils/logger'
 import { renderBanner } from '../utils/logo'
 import { detectPlatform, dockerDownWarning, formatPlatform, recommendedRuntimes, runtimeCheckWarnings, runtimeMismatch } from '../utils/platform'
 import { checkDockerVersion } from '../utils/requirements'
+import { ensureVolumeDirs, volumesRoot } from '../utils/volumes'
 import { warnStaleModels } from './config'
 import { checkSecrets, fillSecrets, formatSecretCheck, readRootConfigIfValid, readSecretState, SECRETS_FILENAME } from './secrets'
 
@@ -199,6 +200,19 @@ export async function setup(rootDir = process.cwd(), docker: PlatformOptions = {
     failed = true
   }
 
+  // the bind-mount folders as this user, before docker creates them as root (see ../utils/volumes.ts)
+  let volumesCreated = 0
+  try {
+    const volumes = await ensureVolumeDirs(rootDir)
+    volumesCreated = volumes.filter(volume => volume.status === 'created').length
+    if (volumesCreated > 0)
+      logger.success(`Created ${volumesCreated} bind-mount folder(s) in ${relative(rootDir, volumesRoot(rootDir)) || '.'}`)
+  } catch (error) {
+    logger.error(`Could not create the bind-mount folders: ${(error as Error).message}`)
+    process.exitCode = 1
+    failed = true
+  }
+
   let networks: DockerNetworkResult[] = []
   try {
     networks = await ensureDockerNetworks(DOCKER_NETWORKS, docker)
@@ -221,7 +235,7 @@ export async function setup(rootDir = process.cwd(), docker: PlatformOptions = {
   const generated = secrets.filter(s => s.status === 'generated').length
   const linked = secrets.length - generated
   const networksCreated = networks.filter(n => n.status === 'created').length
-  logger.outro(`${created} file(s) created, ${skipped} skipped. ${generated} secret(s) generated, ${linked} linked. ${networksCreated} docker network(s) created.`)
+  logger.outro(`${created} file(s) created, ${skipped} skipped. ${generated} secret(s) generated, ${linked} linked. ${volumesCreated} folder(s) and ${networksCreated} docker network(s) created.`)
   // the sign-off of a run that went through; a failed one ends on its errors
   if (!failed)
     logger.banner(renderBanner())
