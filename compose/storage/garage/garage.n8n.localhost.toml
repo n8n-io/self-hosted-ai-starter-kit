@@ -1,0 +1,28 @@
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+metadata_auto_snapshot_interval = "6h"
+
+replication_factor = 1
+compression_level = 2
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+# rpc_secret comes from GARAGE_RPC_SECRET of ./.env, see ./.env.json
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.n8n.localhost"
+
+[s3_web]
+bind_addr = "[::]:3902"
+root_domain = ".web.n8n.localhost"
+index = "index.html"
+
+[k2v_api]
+api_bind_addr = "[::]:3904"
+
+[admin]
+api_bind_addr = "[::]:3903"
+# admin_token and metrics_token come from GARAGE_ADMIN_TOKEN and GARAGE_METRICS_TOKEN of ./.env, see ./.env.json
